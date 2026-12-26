@@ -16,18 +16,30 @@ It works only with the current Steam version of the game (build 01.83.31.37). Wi
 | Mod | What it does | Default |
 |---|---|---|
 | **MatchStartFix** (built in) | Fixes online lobbies where everyone is ready but the match never starts. Only the host needs it. | on |
-| **Reconnect** | Keeps an online match running through a short internet drop instead of making the player give up. | on |
+| **Reconnect** | Keeps an online match running through an internet drop, by default up to 2 minutes instead of about 25 seconds. If someone's game crashes, the others wait that long too. | on |
 | **SkipIntro** | Skips the legal screen, the intro movies and the "press any key" screen. | on |
+| **TurnAlert** | Flashes the taskbar button when your turn starts in an online match while you are in another window. | on |
 | **FpsCap** | Frame-rate cap, adjustable in the Mods menu. | on, 144 fps |
 | **Borderless** | Borderless fullscreen window: no screen flicker when you alt-tab. Turn it on in the Mods menu and restart the game. | off |
 
-Click **Mods** on the main menu to see each mod's description and change its settings. Settings are saved in `Mods\<Name>\settings.ini`.
+Click **Mods** on the main menu, or press **Insert** on any screen (also in lobbies and matches), to see each mod's description and change its settings. You can change the key on the WormsLoader page of that menu. Settings are saved in `Mods\<Name>\settings.ini`.
 
 To remove a single mod, delete its folder from `Mods`.
 
+## Updates
+
+From version 1.1.0 on, WormsLoader asks GitHub for new versions each time the game starts. If something is out of date, a large message appears on the main menu for about 20 seconds.
+
+- **Update now** downloads only the mods that changed. Restart the game afterwards.
+- To update a single mod, open it in the Mods menu. If WormsLoader itself is out of date, it is updated along with it.
+- New mods from this project appear under **New mods** in the Mods menu, each with a download button (from version 1.2.0 on).
+- You can ignore the message and keep playing. Your settings are kept either way.
+
+Version 1.0.0 has no updater: install the newest zip by hand once.
+
 ## Playing online
 
-- **Everyone in the lobby needs the same mods.** Reconnect changes how the match runs over the network, so a player with a different mod set (or without WormsLoader) can't join a WormsLoader host. They get "Session is no longer available". SkipIntro, FpsCap and Borderless only change your own screen, so they don't matter.
+- **Everyone in the lobby needs the same mods.** Reconnect changes how the match runs over the network, so a player with a different mod set (or without WormsLoader) can't join a WormsLoader host. A message shows which mods differ and offers the update if there is one. During a lobby, **Mods → Lobby mod check** lists everyone's mods and versions. SkipIntro, FpsCap, Borderless and TurnAlert only change your own screen, so they don't matter.
 - Easiest: everyone installs the same release zip.
 - Ranked and clan-ranked matches still need Team17's servers, which no longer work. Play unranked matches.
 
@@ -48,6 +60,7 @@ Requires Visual Studio 2019 Build Tools (C++), CMake and Python 3.
 ```
 build.bat                                # Win32 Release -> build\out, runs the self-tests
 powershell -File install.ps1 -GameDir "<game folder>"
+powershell -File release.ps1              # files for a GitHub release -> build\release
 ```
 
 The mod API is a single header, [`WormsLoader/include/wormsloader.h`](WormsLoader/include/wormsloader.h). [`Example/`](Example) is a template mod showing every setting type and a hotkey. Each folder's `CLAUDE.md` holds the technical notes.

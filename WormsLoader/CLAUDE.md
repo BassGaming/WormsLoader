@@ -6,13 +6,16 @@ Output: `build\out\dinput8.dll`. Sources in `src/`, public API in `include/worms
 - `src/loader.h` — `kGames`: one entry per supported game build (exe name, PE timestamp/size, the addresses the loader reads). `g_game` is the detected entry. Adding a game = a new entry + making `ui.cpp`'s address users fit that game.
 - `src/dllmain.cpp` — the proxy export, game/build detection, log, and mod loading (skips mods whose `WL_ModInfo.game` is neither `*` nor the detected game) (`loader_late_init` runs on the first `SteamAPI_Init`/`DirectInput8Create` call, outside the loader lock).
 - `src/api.cpp` — `WL_Api` implementation, filter/callback lists.
-- `src/config.cpp` — ini persistence: `Mods\<Name>\settings.ini` (`[settings]`, `[hotkeys]` = VK codes) and `<game>\WormsLoader.ini` (`[loader] relay=host:port`).
+- `src/config.cpp` — ini persistence: `Mods\<Name>\settings.ini` (`[settings]`, `[hotkeys]` = VK codes) and `<game>\WormsLoader.ini` (`[loader] relay=host:port`, `menu_key`, `seen_new`).
 - `src/net.cpp` — Steam hooks, relay transport, Steam callback proxying, mod-set handshake. The game registers every callback object twice (before and after `SteamAPI_Init`), so there must be exactly one proxy per game object, reused on re-register; a proxy per call delivered every callback twice and the lobby match never started. Logs P2P counts every 2 s and each Steam callback (first 400, not 703) for diagnosis.
 - `src/assets.cpp` — mod assets: `Mods\<Name>\bundles\*.bdl` load/unload together with `Weapons.bdl` (hooks the bundle service's load/unload, vt `0x64`/`0x68`); `Mods\<Name>\files\<mount>\<path>` replaces game file `<mount>:/<path>` (hooks FS Open `0x57d590` at the entry point, only redirects files that exist).
 - `src/matchfix.cpp` — built-in **MatchStartFix** (listed first in the Mods menu, client-only, no DLL): hooks ServerAccess::Request and reports a request that stays "pending" for 5 s as failed, so the lobby host stops waiting for Team17's dead server. Logs each request's result changes (`server request 'X' -> n`).
-- `src/ui.cpp` — ImGui overlay (hooks the **system** `opengl32!wglSwapBuffers`, so it draws after ReShade; it unbinds the game's FBO/shader/VBOs around its draw, without that it was invisible on PCs without ReShade), WndProc subclass (hotkeys, input capture), DirectInput device hooks (input is blanked while the overlay has focus), `on_screen`/`press_key` for the API (`press_key` posts `WM_KEYDOWN` and the `WM_KEYUP` 0.1 s later; GUI screens read window messages, not DirectInput keys).
+- `src/updater.cpp` — background check of `update.txt` (lines `name|version|path|asset|sha256`) in the latest GitHub release against `kLoaderVersion` and the mods' versions; download + SHA-256 check, then swap by renaming the loaded DLL to `*.wl_old` (cleaned up, or restored after a crash, on the next launch). An outdated loader is always updated before a mod. Manifest mods that aren't installed (`Update::fresh`) are offered for download under "New mods"; their descriptions come from the release's `mods.txt`. UI: main-menu banner (20 s, click-through except its button) and an update button per mod page. `kLoaderVersion` is not part of the mod-set hash.
+- `src/modset.cpp` — compares two players' mod lists (`name@version@file hash@n|c;`), input is untrusted.
+- `src/ui.cpp` — ImGui overlay (hooks the **system** `opengl32!wglSwapBuffers`, so it draws after ReShade; it unbinds the game's FBO/shader/VBOs around its draw, without that it was invisible on PCs without ReShade), WndProc subclass (hotkeys, input capture), DirectInput device hooks (input is blanked while the overlay has focus; with the Mods window open the overlay moves its own cursor from the DirectInput deltas, because in a match no cursor slot follows the mouse), `on_screen`/`press_key` for the API (`press_key` posts `WM_KEYDOWN` and the `WM_KEYUP` 0.1 s later; GUI screens read window messages, not DirectInput keys).
 - `server/relay.py` — UDP relay (`python relay.py --port 27999`); `server/test_relay.py` is its test.
 - `test/selftest.cpp` — hash and ini round-trip asserts (built as `wl_selftest.exe`).
+- `test/test_update.py` — end-to-end updater test (local HTTP server + fake game folder), run by `build.bat`.
 - `third_party/` — MinHook 1.3.3, Dear ImGui 1.91.5 (only the OpenGL2 + Win32 backends), vendored.
 
 ## Game facts used (build 01.83.31.37)
@@ -35,13 +38,14 @@ Output: `build\out\dinput8.dll`. Sources in `src/`, public API in `include/worms
 | Steam imports | `SteamNetworking`, `SteamMatchmaking`, `SteamUser`, ... from steam_api.dll | interface versions: Networking005, MatchMaking009, User017 |
 | P2P use | only slot 0 Send (send types 0/1, channel 0), slot 2 Read (1200 B buffer), slot 3 Accept | the game's own reliability/timeouts run on top; it never asks Steam for session state |
 | Peer link | vtable `0xdffe58` (size 0xf8), Steam ID at +0xf0, slot0 dtor `0x523750`, slot6 send `0x5236e0` | created in the receive loop around `0x503970` |
-| Lobby | game keeps its data under key `_Blob`, uses MM slots 13/14/15/19/20/23/35 | our keys: `wl_modset`, `wl_mods`, `wl_relay` |
+| Lobby | game keeps its data under key `_Blob`, uses MM slots 13/14/15/19/20/23/35 | our keys: `wl_modset`, `wl_mods`, `wl_list`, `wl_relay`; member data (slots 24/25, members 17/18): `wl_loader`, `wl_modset`, `wl_list` |
 | CSteamID returns | hidden return pointer (thiscall) | e.g. `GetSteamID(this, &out)` |
 | Lobby match start | `ScreenNetworkLobbyHandler`, state fn ptr at `+0x108`. All ready (`0xa71420`) or countdown end -> `0xa7cc70` (Team17 login check `0xa39910`: 4 = logged in, 1 = busy, 5 = not) -> RegisterBattle `0xa7c8c0` -> BeginBattle `0xa7c630` -> EnterMatch `0xa74f70`. `+0x193` = game type 3/4 (`*0x194f5d0`): those need the server; otherwise a failed request just enters the match, a pending one waits forever | the vanilla "everyone ready, no start" bug (static RE, not yet confirmed live) |
 | ServerAccess::Request | `0xa3a0a0` stdcall 8 args, a1 = ServerAccess, a4 = message name (from ServerDataConfig.txt). Returns 0 done, 1 pending, 2 re-login, -1 HTTP error, -2 failed; returns 1 while the Team17 login (`XHttpLoginTeam17` vt+0x30) is busy | wrapper `0xa3a950` |
 
 ## Mod-set handshake
 `LobbyEnter_t` (504) → if we own the lobby, set `wl_modset` (hex hash of `01.83.31.37|name@ver;...` over the non-client-only mods), `wl_mods` and `wl_relay`. Otherwise compare. On a mismatch (or a vanilla host while we have net mods), all P2P traffic for the lobby is dropped and an overlay message explains why. The game then fails to connect by itself; we don't force-leave the lobby.
+Every player (loader 1.2.0+) also publishes loader version, hash and full mod list as lobby member data. `net_lobby_tick` compares all members with the host once a second: "Lobby mod check" page, a 20 s warning on changes, and a `lobby mods:` log line. A different file with the same version is only a warning. Only the version hash refuses.
 
 ## Relay
 Frames are `WLR1 | lobby | from | to | payload` over UDP; `to=0` is a 1-second hello. The host's `relay=` setting goes into the lobby, and joiners follow it. The relay keeps a player's slot for `--keep` seconds of silence, and an address change for the same Steam ID counts as a reconnect.
@@ -49,5 +53,6 @@ Known gap: the relay trusts the claimed Steam ID (no auth ticket). Fine for frie
 
 ## Verified / not verified
 - Verified live (single PC): build check, mod loading, Steam hooks installed, overlay drawing with ReShade present, Mods button only on the main menu and clickable by hand (user-confirmed), Mods screen + WormsLoader page.
-- Not yet verified: a mod's settings/hotkey page in game, the hotkey rebind, an online match through the hooks, the handshake, the relay transport (only unit-tested).
+- Not yet verified (1.2.0): the lobby member data and check with real players, the menu key and its cursor in a live match (both checked in a test window only).
+- Not yet verified: the update banner in the real game (checked in a test window with a fake `ScreenMain`), a mod's settings/hotkey page in game, the hotkey rebind, an online match through the hooks, the handshake, the relay transport (only unit-tested).
 - Cosmetic: ImGui draws its own cursor over the Mods window (the game's cursor is drawn underneath it).

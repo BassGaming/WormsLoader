@@ -6,6 +6,7 @@
 #include <GL/gl.h>
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include <imgui.h>
+#include <imgui_internal.h> // ImClamp
 #include <backends/imgui_impl_opengl2.h>
 #include <backends/imgui_impl_win32.h>
 
@@ -17,15 +18,18 @@ static HWND s_hwnd;
 static HGLRC s_glrc;
 static bool s_open;          // Mods screen visible
 static bool s_capture;       // overlay owns input this frame
-static int s_selected = -1;  // -1 = WormsLoader page
+enum { kPageLoader = -1, kPageLobby = -2, kPageNew = 1000 }; // other values: index into g_mods
+static int s_selected = kPageLoader; // kPageNew + i = updater_list()[i], a mod to download
+static Hotkey s_menu_key{"menu_key", "Open/close this menu", VK_INSERT}; // not F1-F12: weapon shortcuts in a match
 static Hotkey* s_rebinding;
 static Mod* s_rebinding_mod;
 static unsigned s_screen;
 static int s_key_up_vk; // pending WM_KEYUP of WL_Api.press_key
 static double s_key_up_at;
 static void release_key();
-static std::string s_block_dismissed;
 static char s_relay_buf[128];
+static std::string s_seen_new;
+static const ImVec4 kYellow(1, .85f, .35f, 1);
 static const unsigned kScreenMain = djb2x("ScreenMain");
 
 static unsigned read_screen_hash() {
@@ -48,13 +52,22 @@ static std::string key_name(int vk) {
     return buf;
 }
 
+static void save_hotkey(Hotkey* h, Mod* m) { // m null = the loader's own key
+    if (m) config_save(m);
+    else loader_ini_set(h->id.c_str(), std::to_string(h->vk));
+}
+
 static LRESULT CALLBACK h_WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
         bool repeat = (lp >> 30) & 1;
         if (s_rebinding && !repeat) {
             s_rebinding->vk = wp == VK_ESCAPE ? 0 : (int)wp;
-            config_save(s_rebinding_mod);
+            save_hotkey(s_rebinding, s_rebinding_mod);
             s_rebinding = nullptr;
+            return 0;
+        }
+        if (s_menu_key.vk && (int)wp == s_menu_key.vk && !repeat && !(s_open && ImGui::GetIO().WantTextInput)) {
+            s_open = !s_open;
             return 0;
         }
         if (s_open && wp == VK_ESCAPE) { s_open = false; return 0; }
@@ -111,7 +124,176 @@ static void draw_setting(Mod* m, Setting* s) {
     ImGui::PopID();
 }
 
+static Update* find_update(const std::string& name) {
+    for (Update* u : updater_list()) if (u->name == name) return u;
+    return nullptr;
+}
+
+static void draw_update(const std::string& name) {
+    Update* u = find_update(name);
+    if (!u) return;
+    int state = u->state;
+    if (state == Update::Busy) ImGui::Text("Downloading %s %s...", name.c_str(), u->version.c_str());
+    else if (state == Update::Done) ImGui::TextColored(kYellow, "%s %s installed. Restart the game to use it.", name.c_str(), u->version.c_str());
+    else {
+        if (state == Update::Failed) ImGui::TextColored(ImVec4(1, .4f, .4f, 1), "Download failed: %s", u->error.c_str());
+        if (ImGui::Button(((u->fresh ? "Download " : "Update ") + name + (u->fresh ? " " : " to ") + u->version).c_str())) updater_start(u);
+    }
+}
+
+// Big message at the top of the main menu for 20 s. The text lets clicks through; only the button takes them.
+static void draw_update_banner(bool visible) {
+    static int shown_phase = -1;
+    static float shown;
+    std::string names[4];
+    for (Update* u : updater_list()) {
+        if (u->fresh && u->state == Update::Available) continue; // offered in the Mods menu, not here
+        std::string& n = names[u->state];
+        n += (n.empty() ? "" : ", ") + u->name + " " + u->version;
+    }
+    int phase = -1;
+    for (int p : {Update::Busy, Update::Failed, Update::Done, Update::Available})
+        if (phase < 0 && !names[p].empty()) phase = p;
+    if (phase != shown_phase) { shown_phase = phase; shown = 0; }
+    if (phase < 0 || !visible || shown >= 20) return;
+    ImGuiIO& io = ImGui::GetIO();
+    shown += io.DeltaTime < .1f ? io.DeltaTime : .1f; // a loading stall doesn't use up the 20 s
+
+    static const char* const title[] = {"UPDATE AVAILABLE!", "UPDATING...", "RESTART THE GAME!", "UPDATE FAILED"};
+    static const char* const info[] = {"Your mods are out of date: ", "Downloading ", "Updated: ", "See the Mods menu. Failed: "};
+    float y = io.DisplaySize.y * .03f, cx = io.DisplaySize.x * .5f;
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(.75f, .12f, .05f, .95f));
+    ImGui::PushStyleColor(ImGuiCol_Border, kYellow);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 4);
+    ImGui::SetNextWindowPos(ImVec2(cx, y), ImGuiCond_Always, ImVec2(.5f, 0));
+    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x * .6f, 0));
+    ImGui::Begin("##wlupdate", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::SetWindowFontScale(4);
+    ImGui::SetCursorPosX((ImGui::GetWindowWidth() - ImGui::CalcTextSize(title[phase]).x) * .5f);
+    ImGui::TextColored(kYellow, "%s", title[phase]);
+    ImGui::SetWindowFontScale(1.5f);
+    ImGui::TextWrapped("%s%s", info[phase], names[phase].c_str());
+    y += ImGui::GetWindowHeight();
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(2);
+
+    if (phase != Update::Available) return;
+    ImGui::SetNextWindowPos(ImVec2(cx, y), ImGuiCond_Always, ImVec2(.5f, 0));
+    ImGui::Begin("##wlupdatebtn", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::SetWindowFontScale(2);
+    if (ImGui::Button("Update now"))
+        for (Update* u : updater_list()) if (!u->fresh) updater_start(u);
+    ImGui::End();
+}
+
+static void draw_hotkey(Hotkey& h, Mod* m) {
+    ImGui::PushID(&h);
+    std::string label = s_rebinding == &h ? "Press a key... (Esc = unbind)" : key_name(h.vk);
+    if (ImGui::Button(label.c_str(), ImVec2(ImGui::GetFontSize() * 14, 0))) { s_rebinding = &h; s_rebinding_mod = m; }
+    ImGui::SameLine();
+    ImGui::TextUnformatted(h.label.c_str());
+    ImGui::PopID();
+}
+
+static const ImVec4 kRed(1, .4f, .4f, 1), kGreen(.5f, .9f, .4f, 1);
+
+static void draw_diffs(const std::vector<ModDiff>& diffs) { // names come from other players: never a format string
+    for (auto& d : diffs) ImGui::BulletText("%s", moddiff_text(d).c_str());
+}
+
+// Why this lobby was refused and how to fix it, until dismissed.
+static void draw_refusal() {
+    if (!g_refusal.show) return;
+    ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(io.DisplaySize * 0.5f, ImGuiCond_Always, ImVec2(.5f, .5f));
+    ImGui::Begin("You can't join this lobby", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
+    ImGui::TextUnformatted(g_refusal.vanilla_host ? "The host plays without WormsLoader mods. Your mods differ:"
+                                                  : "Your mods differ from the host's:");
+    draw_diffs(g_refusal.diffs);
+    if (g_refusal.diffs.empty()) ImGui::BulletText("The host has another game version.");
+    ImGui::Separator();
+    bool host_behind = false;
+    for (auto& d : g_refusal.diffs) {
+        if (!d.has.empty() && (d.need.empty() || version_newer(d.has, d.need))) { host_behind = true; continue; }
+        if (find_update(d.mod)) draw_update(d.mod);
+    }
+    if (g_refusal.vanilla_host) ImGui::TextUnformatted("Ask the host to install WormsLoader, or remove these mods from your Mods folder.");
+    else if (host_behind) ImGui::TextUnformatted("The host is missing something you have: ask the host to update.");
+    if (ImGui::Button("OK")) g_refusal.show = false;
+    ImGui::End();
+}
+
+static std::string member_status(const LobbyMember& m) {
+    if (m.state == LobbyMember::Unknown) return "no mod info (no WormsLoader, or older than 1.2.0)";
+    if (m.state == LobbyMember::Mismatch) return "different mods, can't play in this lobby";
+    return m.diffs.empty() ? "OK" : "OK, but check:";
+}
+
+// Everybody else sees who has the wrong mods: 20 s after every change, click-through. Details on the Lobby page.
+static void draw_lobby_warning() {
+    static std::string shown_text;
+    static float shown;
+    std::string text;
+    for (auto& m : g_lobby) {
+        if (m.state == LobbyMember::Ok && m.diffs.empty()) continue;
+        text += m.name + ": " + member_status(m) + "\n";
+        for (auto& d : m.diffs) text += "   " + moddiff_text(d) + "\n";
+    }
+    if (text != shown_text) { shown_text = text; shown = 0; }
+    if (text.empty() || s_open || g_refusal.show || shown >= 20) return;
+    ImGuiIO& io = ImGui::GetIO();
+    shown += io.DeltaTime < .1f ? io.DeltaTime : .1f;
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * .5f, io.DisplaySize.y * .03f), ImGuiCond_Always, ImVec2(.5f, 0));
+    ImGui::Begin("##wllobby", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::SetWindowFontScale(1.5f);
+    ImGui::TextColored(kYellow, "Mod check");
+    ImGui::TextUnformatted(text.c_str());
+    ImGui::End();
+}
+
+static void draw_lobby_page() {
+    ImGui::TextWrapped("Mods of everyone in this lobby, compared with the host's. Mods that only change a player's own screen don't have to match.");
+    for (auto& m : g_lobby) {
+        ImGui::Separator();
+        ImGui::TextUnformatted((m.name + (m.host ? "  (host)" : "") + (m.me ? "  (you)" : "")).c_str());
+        ImGui::SameLine();
+        ImGui::TextColored(m.state == LobbyMember::Ok ? m.diffs.empty() ? kGreen : kYellow : m.state == LobbyMember::Unknown ? kYellow : kRed,
+                           "%s", member_status(m).c_str());
+        draw_diffs(m.diffs);
+        if (m.loader.empty()) continue;
+        std::string list = "WormsLoader " + m.loader.substr(0, 40);
+        size_t at = 0; // g_modlist format: show only name and version
+        for (size_t end; (end = m.mods.find(';', at)) != std::string::npos; at = end + 1) {
+            std::string item = m.mods.substr(at, end - at);
+            size_t v = item.find('@');
+            if (v != std::string::npos) list += ", " + item.substr(0, v) + " " + item.substr(v + 1, item.find('@', v + 1) - v - 1);
+        }
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("%s", list.c_str());
+        ImGui::PopStyleColor();
+    }
+}
+
+static void draw_new_page(Update* u) {
+    ImGui::Text("%s  v%s", u->name.c_str(), u->version.c_str());
+    ImGui::TextDisabled("new mod, not installed");
+    ImGui::Separator();
+    ImGui::TextWrapped("%s", u->description.c_str());
+    ImGui::Spacing();
+    draw_update(u->name);
+}
+
+// New mods are announced on the Mods button until the player has opened the menu once.
+static std::string new_mods() {
+    std::string s;
+    for (Update* u : updater_list()) if (u->fresh) s += u->name + ";";
+    return s;
+}
+
 static void draw_loader_page() {
+    ImGui::Text("%s  v%s", kLoaderName, kLoaderVersion);
+    draw_update(kLoaderName);
     ImGui::TextWrapped("WormsLoader loads the mods in <game>\\Mods. Online, everyone in a lobby must run the same "
                        "game build and the same mods (client-only mods excepted); other lobbies are refused.");
     ImGui::Separator();
@@ -124,11 +306,15 @@ static void draw_loader_page() {
     if (ImGui::InputText("Relay", s_relay_buf, sizeof s_relay_buf, ImGuiInputTextFlags_EnterReturnsTrue) ||
         ImGui::IsItemDeactivatedAfterEdit())
         loader_ini_set("relay", s_relay_buf);
+    ImGui::SeparatorText("Hotkeys");
+    draw_hotkey(s_menu_key, nullptr);
+    ImGui::TextWrapped("Works on every screen, also in lobbies and matches. The game uses F1-F12 as weapon shortcuts in a match.");
 }
 
 static void draw_mod_page(Mod* m) {
     ImGui::Text("%s  v%s", m->name.c_str(), m->version.c_str());
     if (!m->author.empty()) ImGui::TextDisabled("by %s", m->author.c_str());
+    draw_update(m->name); // before the error: an update may fix a mod that doesn't load
     if (m->client_only) ImGui::TextDisabled("client-only (does not affect other players)");
     if (!m->error.empty()) { ImGui::TextColored(ImVec4(1, .4f, .4f, 1), "Error: %s", m->error.c_str()); return; }
     ImGui::Separator();
@@ -139,14 +325,7 @@ static void draw_mod_page(Mod* m) {
     }
     if (!m->hotkeys.empty()) {
         ImGui::SeparatorText("Hotkeys");
-        for (Hotkey& h : m->hotkeys) {
-            ImGui::PushID(&h);
-            std::string label = s_rebinding == &h ? "Press a key... (Esc = unbind)" : key_name(h.vk);
-            if (ImGui::Button(label.c_str(), ImVec2(ImGui::GetFontSize() * 14, 0))) { s_rebinding = &h; s_rebinding_mod = m; }
-            ImGui::SameLine();
-            ImGui::TextUnformatted(h.label.c_str());
-            ImGui::PopID();
-        }
+        for (Hotkey& h : m->hotkeys) draw_hotkey(h, m);
     }
 }
 
@@ -162,14 +341,11 @@ static void draw() {
         ImGui::End();
     }
 
-    if (!g_block_reason.empty() && g_block_reason != s_block_dismissed) {
-        ImGui::SetNextWindowPos(io.DisplaySize * 0.5f, ImGuiCond_Always, ImVec2(.5f, .5f));
-        ImGui::Begin("WormsLoader: lobby refused", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
-        ImGui::TextUnformatted(g_block_reason.c_str());
-        ImGui::TextDisabled("Leave this lobby; the match cannot connect.");
-        if (ImGui::Button("OK")) s_block_dismissed = g_block_reason;
-        ImGui::End();
-    }
+    draw_refusal();
+    draw_lobby_warning();
+
+    // An unknown build has no known main menu: show the message right away.
+    draw_update_banner(!s_open && (screen == kScreenMain || !g_known_build));
 
     if (screen == kScreenMain && !s_open) {
         // Bottom-left, above the game's news ticker (which sits at ~88-93% of the height).
@@ -177,27 +353,44 @@ static void draw() {
         ImGui::Begin("##wlbtn", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoBackground);
         ImGui::SetWindowFontScale(1.5f);
         if (ImGui::Button("Mods", ImVec2(io.DisplaySize.x * .1f, 0))) s_open = true;
+        if (!new_mods().empty() && new_mods() != s_seen_new) {
+            ImGui::SameLine();
+            ImGui::TextColored(kYellow, "New mods available!");
+        }
         ImGui::End();
     }
 
     if (s_open) {
+        if (!new_mods().empty() && new_mods() != s_seen_new) { s_seen_new = new_mods(); loader_ini_set("seen_new", s_seen_new); }
         io.MouseDrawCursor = true;
         ImGui::SetNextWindowPos(io.DisplaySize * 0.5f, ImGuiCond_Appearing, ImVec2(.5f, .5f));
         ImGui::SetNextWindowSize(io.DisplaySize * ImVec2(.6f, .65f), ImGuiCond_Appearing);
         if (ImGui::Begin("Mods", &s_open, ImGuiWindowFlags_NoCollapse)) {
-            ImGui::BeginChild("list", ImVec2(ImGui::GetContentRegionAvail().x * .3f, 0), ImGuiChildFlags_Borders);
-            if (ImGui::Selectable("WormsLoader", s_selected == -1)) s_selected = -1;
+            ImGui::BeginGroup();
+            ImGui::BeginChild("list", ImVec2(ImGui::GetContentRegionAvail().x * .3f, -ImGui::GetTextLineHeightWithSpacing()), ImGuiChildFlags_Borders);
+            if (ImGui::Selectable(find_update(kLoaderName) ? "WormsLoader  (update)" : "WormsLoader", s_selected == kPageLoader)) s_selected = kPageLoader;
+            if (!g_lobby.empty() && ImGui::Selectable("Lobby mod check", s_selected == kPageLobby)) s_selected = kPageLobby;
             ImGui::Separator();
             for (int i = 0; i < (int)g_mods.size(); i++) {
                 Mod* m = g_mods[i];
-                std::string label = m->name + "  v" + m->version + (m->error.empty() ? "" : "  (error)");
+                std::string label = m->name + "  v" + m->version + (m->error.empty() ? "" : "  (error)") + (find_update(m->name) ? "  (update)" : "");
                 if (ImGui::Selectable(label.c_str(), s_selected == i)) s_selected = i;
+            }
+            if (!new_mods().empty()) ImGui::SeparatorText("New mods");
+            for (int i = 0; i < (int)updater_list().size(); i++) {
+                Update* u = updater_list()[i];
+                if (u->fresh && ImGui::Selectable((u->name + "  (download)").c_str(), s_selected == kPageNew + i)) s_selected = kPageNew + i;
             }
             if (g_mods.empty()) ImGui::TextDisabled(g_known_build ? "No mods installed" : "Mods disabled");
             ImGui::EndChild();
+            ImGui::TextUnformatted("Made by BassGaming");
+            ImGui::EndGroup();
             ImGui::SameLine();
             ImGui::BeginChild("detail", ImVec2(0, 0));
-            if (s_selected < 0 || s_selected >= (int)g_mods.size()) draw_loader_page(); else draw_mod_page(g_mods[s_selected]);
+            if (s_selected == kPageLobby && !g_lobby.empty()) draw_lobby_page();
+            else if (s_selected >= kPageNew) draw_new_page(updater_list()[s_selected - kPageNew]);
+            else if (s_selected >= 0 && s_selected < (int)g_mods.size()) draw_mod_page(g_mods[s_selected]);
+            else draw_loader_page();
             ImGui::EndChild();
         }
         ImGui::End();
@@ -237,6 +430,8 @@ static void create_context(HWND hwnd) {
     st.ScaleAllSizes(scale);
     ImGui_ImplOpenGL2_Init();
     strncpy_s(s_relay_buf, loader_ini("relay", "").c_str(), _TRUNCATE);
+    s_menu_key.vk = atoi(loader_ini("menu_key", std::to_string(VK_INSERT).c_str()).c_str()) & 0xff;
+    s_seen_new = loader_ini("seen_new", "");
 }
 
 // Alt-tab / focus loss makes the game recreate its window and GL context: follow it.
@@ -258,6 +453,18 @@ static void attach(HWND hwnd, HGLRC glrc) {
 // The game may own the mouse through DirectInput, in which case no WM_LBUTTON* arrive:
 // the button state is also taken from the DirectInput hooks below.
 static volatile bool s_di_lmb;
+
+// While the Mods window is open it has its own cursor, moved by the raw DirectInput deltas: in a match the mouse
+// moves the camera and no cursor slot follows it. The game doesn't get the movement then.
+static volatile LONG s_dx, s_dy;
+static int s_delta_src; // 1 = GetDeviceState, 2 = GetDeviceData; the game may call both for the same movement
+static void mouse_delta(int src, LONG dx, LONG dy) {
+    if (!dx && !dy) return;
+    if (!s_delta_src) s_delta_src = src;
+    if (src != s_delta_src) return;
+    InterlockedExchangeAdd(&s_dx, dx);
+    InterlockedExchangeAdd(&s_dy, dy);
+}
 
 // The game draws its own cursor, moved by DirectInput deltas only, so it drifts away from the Windows cursor.
 // Each local player has a cursor slot (float x, y in GUI space, centre 0,0, Y up). Which slot the mouse drives
@@ -375,8 +582,18 @@ static BOOL WINAPI h_Swap(HDC dc) {
     ImGuiIO& io = ImGui::GetIO();
     POINT p;
     float gx, gy;
-    if (game_cursor(io.DisplaySize, &gx, &gy)) io.AddMousePosEvent(gx, gy);
-    else if (GetForegroundWindow() == hwnd && GetCursorPos(&p) && ScreenToClient(hwnd, &p)) io.AddMousePosEvent((float)p.x, (float)p.y);
+    static ImVec2 cur; // last overlay cursor position
+    static bool was_open;
+    LONG dx = InterlockedExchange(&s_dx, 0), dy = InterlockedExchange(&s_dy, 0);
+    if (s_open && s_delta_src) {
+        if (!was_open && g_known_build && read_screen_hash() != kScreenMain) cur = io.DisplaySize * .5f; // no visible cursor to continue from
+        cur.x = ImClamp(cur.x + dx, 0.f, io.DisplaySize.x - 1);
+        cur.y = ImClamp(cur.y + dy, 0.f, io.DisplaySize.y - 1);
+    }
+    else if (game_cursor(io.DisplaySize, &gx, &gy)) cur = ImVec2(gx, gy);
+    else if (GetForegroundWindow() == hwnd && GetCursorPos(&p) && ScreenToClient(hwnd, &p)) cur = ImVec2((float)p.x, (float)p.y);
+    was_open = s_open;
+    io.AddMousePosEvent(cur.x, cur.y);
     if (s_di_lmb != s_lmb_sent) { io.AddMouseButtonEvent(0, s_di_lmb); s_lmb_sent = s_di_lmb; }
     ImGui::NewFrame();
     draw();
@@ -389,6 +606,7 @@ static BOOL WINAPI h_Swap(HDC dc) {
     // input for the next frame, not between reading input and showing it (which adds a frame of lag).
     release_key();
     assets_frame();
+    net_lobby_tick();
     api_run_frame();
     perf_frame(wl_time(), overlay);
     return r;
@@ -428,13 +646,16 @@ static void release_key() {
     s_key_up_vk = 0;
 }
 
-// While the overlay has input, the game sees no keys, buttons or wheel. Mouse MOVEMENT still reaches the game,
-// because the game's own cursor (which the overlay follows, see game_cursor) only moves on DirectInput deltas.
+// While the overlay has input, the game sees no keys, buttons or wheel; releases always pass, so a key held while
+// the menu opens doesn't get stuck. Mouse MOVEMENT is only hidden while the Mods window is open: otherwise the
+// overlay follows the game's own cursor (see game_cursor), which only moves on DirectInput deltas.
 static HRESULT WINAPI h_GetDeviceState(void* self, DWORD n, void* out) {
     HRESULT hr = o_GetDeviceState(self, n, out);
     if (FAILED(hr) || !out) return hr;
     if (self == s_mouse && (n == 16 || n == 20)) { // DIMOUSESTATE(2): lX, lY, lZ, rgbButtons[]
         s_di_lmb = ((BYTE*)out)[12] & 0x80;
+        mouse_delta(1, ((LONG*)out)[0], ((LONG*)out)[1]);
+        if (s_open) memset(out, 0, 8);
         if (s_capture) memset((BYTE*)out + 8, 0, n - 8);
     } else if (s_capture) memset(out, 0, n);
     return hr;
@@ -442,13 +663,16 @@ static HRESULT WINAPI h_GetDeviceState(void* self, DWORD n, void* out) {
 static HRESULT WINAPI h_GetDeviceData(void* self, DWORD sz, void* out, DWORD* count, DWORD flags) {
     HRESULT hr = o_GetDeviceData(self, sz, out, count, flags);
     if (FAILED(hr) || !out || !count) return hr;
-    if (self != s_mouse) { if (s_capture) *count = 0; return hr; }
     DWORD kept = 0;
     for (DWORD i = 0; i < *count; i++) {
         BYTE* item = (BYTE*)out + i * sz; // DIDEVICEOBJECTDATA: dwOfs, dwData, ...
-        DWORD ofs = *(DWORD*)item;
-        if (ofs == 12) s_di_lmb = ((DWORD*)item)[1] & 0x80; // DIMOFS_BUTTON0
-        if (s_capture && ofs >= 8) continue;                 // drop wheel and buttons, keep X/Y movement
+        DWORD ofs = *(DWORD*)item, val = ((DWORD*)item)[1];
+        if (self == s_mouse) {
+            if (ofs == 12) s_di_lmb = val & 0x80; // DIMOFS_BUTTON0
+            if (!(flags & 1 /*DIGDD_PEEK*/) && ofs <= 4) mouse_delta(2, ofs ? 0 : (LONG)val, ofs ? (LONG)val : 0);
+            if (s_open && ofs < 8) continue;
+            if (s_capture && (ofs == 8 || (ofs >= 12 && (val & 0x80)))) continue; // wheel and button presses
+        } else if (s_capture && (val & 0x80)) continue;
         if (kept != i) memmove((BYTE*)out + kept * sz, item, sz);
         kept++;
     }

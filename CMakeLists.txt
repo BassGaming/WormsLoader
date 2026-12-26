@@ -30,6 +30,7 @@ add_custom_command(TARGET Example POST_BUILD
 wl_mod(Borderless)
 wl_mod(FpsCap)
 wl_mod(SkipIntro)
+wl_mod(TurnAlert)
 wl_mod(CustomItems)
 # Data the loader serves: bundles\*.bdl (loaded with Weapons.bdl) and files\<mount>\... (script overrides).
 add_custom_command(TARGET CustomItems POST_BUILD
