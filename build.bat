@@ -9,3 +9,4 @@ cd /d "%~dp0"
 %CMAKE% --build build --config Release || exit /b 1
 build\WormsLoader\Release\wl_selftest.exe || exit /b 1
 python WormsLoader\server\test_relay.py || exit /b 1
+python WormsLoader\test\test_update.py build\WormsLoader\Release\wl_selftest.exe || exit /b 1

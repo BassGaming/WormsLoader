@@ -10,6 +10,7 @@
 #include <MinHook.h>
 #include <cstdio>
 #include <cstring>
+#include <map>
 
 typedef unsigned long long u64;
 
@@ -36,7 +37,13 @@ typedef bool(__thiscall* SetLobbyData_t)(void*, u64 lobby, const char* key, cons
 typedef bool(__thiscall* SendP2P_t)(void*, u64 to, const void* d, unsigned n, int type, int ch); // [0]
 typedef bool(__thiscall* ReadP2P_t)(void*, void* d, unsigned cap, unsigned* n, u64* from, int ch); // [2]
 
-static Accessor_t SteamNetworking_, SteamMatchmaking_, SteamUser_, SteamHTTP_;
+typedef int(__thiscall* GetNumMembers_t)(void*, u64 lobby); // [17]
+typedef u64*(__thiscall* GetMember_t)(void*, u64* out, u64 lobby, int i); // [18]
+typedef const char*(__thiscall* GetMemberData_t)(void*, u64 lobby, u64 user, const char* key); // [24]
+typedef void(__thiscall* SetMemberData_t)(void*, u64 lobby, const char* key, const char* val); // [25]
+typedef const char*(__thiscall* GetPersonaName_t)(void*, u64 user); // ISteamFriends013 [7]
+
+static Accessor_t SteamNetworking_, SteamMatchmaking_, SteamUser_, SteamHTTP_, SteamFriends_;
 static SteamAPI_Init_t o_Init;
 static RegisterCallback_t o_Register;
 static UnregisterCallback_t o_Unregister;
@@ -45,8 +52,11 @@ static ReadP2P_t o_Read;
 
 std::string g_net_status = "Steam P2P";
 std::string g_block_reason;
+Refusal g_refusal;
+std::vector<LobbyMember> g_lobby;
 static double s_last_recv = -1e9;
 static u64 s_me, s_lobby;
+static bool s_in_lobby; // s_lobby stays set after leaving: the relay uses it
 double net_last_recv() { return s_last_recv; }
 
 // ---- relay transport --------------------------------------------------------------
@@ -293,6 +303,69 @@ static void __cdecl h_UnregisterCR(CCallbackBase* cb, u64 call) {
 }
 
 // ---- mod-set handshake ------------------------------------------------------------
+// The host publishes its mod-set hash (lobby data wl_modset); a joiner with another hash refuses the lobby itself.
+// Every player also publishes their mod list (member data wl_list), so everyone sees who has what.
+static std::string lobby_data(const char* key) {
+    void* mm = SteamMatchmaking_();
+    const char* v = ((GetLobbyData_t)vtbl(mm)[19])(mm, s_lobby, key);
+    return v ? v : "";
+}
+static std::string member_data(u64 user, const char* key) {
+    void* mm = SteamMatchmaking_();
+    const char* v = ((GetMemberData_t)vtbl(mm)[24])(mm, s_lobby, user, key);
+    return v ? v : "";
+}
+static std::string host_list() { // hosts before 1.2.0 only publish wl_mods (net-affecting mods, no file hashes)
+    std::string l = lobby_data("wl_list");
+    return l.empty() ? lobby_data("wl_mods") : l;
+}
+
+void net_lobby_tick() {
+    static double next;
+    if (!s_in_lobby || wl_time() < next) return;
+    next = wl_time() + 1;
+    void* mm = SteamMatchmaking_();
+    int n = ((GetNumMembers_t)vtbl(mm)[17])(mm, s_lobby);
+    static std::map<u64, double> seen;
+    if (n <= 0) { s_in_lobby = false; g_lobby.clear(); seen.clear(); return; } // left
+    u64 owner = 0;
+    ((GetLobbyOwner_t)vtbl(mm)[35])(mm, &owner, s_lobby);
+    std::string want = lobby_data("wl_modset"), list = host_list();
+    if (want.empty()) want = "00000000"; // no WormsLoader at the host = no net-affecting mods
+    std::vector<LobbyMember> now;
+    std::string summary;
+    for (int i = 0; i < n; i++) {
+        u64 id = 0;
+        ((GetMember_t)vtbl(mm)[18])(mm, &id, s_lobby, i);
+        LobbyMember m;
+        void* fr = SteamFriends_ ? SteamFriends_() : nullptr;
+        const char* name = fr ? ((GetPersonaName_t)vtbl(fr)[7])(fr, id) : nullptr;
+        m.name = name && *name ? name : "?";
+        m.host = id == owner;
+        m.me = id == s_me;
+        m.loader = member_data(id, "wl_loader");
+        m.mods = member_data(id, "wl_list");
+        std::string hash = member_data(id, "wl_modset");
+        double& since = seen[id];
+        if (!since) since = wl_time();
+        if (hash.empty()) { // a new player's data takes a moment to arrive
+            if (want != "00000000" && !m.host && wl_time() - since > 5) m.state = LobbyMember::Unknown;
+        }
+        else {
+            m.state = hash == want ? LobbyMember::Ok : LobbyMember::Mismatch;
+            m.diffs = modset_diff(list, m.mods);
+        }
+        summary += m.name + (m.state == LobbyMember::Ok ? " ok" : m.state == LobbyMember::Unknown ? " no mod info" : " MISMATCH");
+        for (auto& d : m.diffs) summary += " [" + moddiff_text(d) + "]";
+        summary += "; ";
+        now.push_back(m);
+    }
+    g_lobby = now;
+    static std::string logged;
+    if (summary != logged) wl_log("lobby mods: %s", summary.c_str());
+    logged = summary;
+}
+
 struct LobbyEnter_t { u64 lobby; unsigned perms; bool locked; unsigned response; };
 
 struct LobbyEnterCb : CCallbackBase {
@@ -308,12 +381,19 @@ struct LobbyEnterCb : CCallbackBase {
         char ours[16];
         sprintf_s(ours, "%08x", g_modset_hash);
         s_lobby = lobby;
+        s_in_lobby = true;
         g_block_reason.clear();
+        g_refusal = {};
+        auto set_mine = (SetMemberData_t)vtbl(mm)[25];
+        set_mine(mm, lobby, "wl_loader", kLoaderVersion);
+        set_mine(mm, lobby, "wl_modset", ours);
+        set_mine(mm, lobby, "wl_list", g_modlist.c_str());
 
         if (owner == s_me) {
             auto set = (SetLobbyData_t)vtbl(mm)[20];
             set(mm, lobby, "wl_modset", ours);
             set(mm, lobby, "wl_mods", g_modset.c_str());
+            set(mm, lobby, "wl_list", g_modlist.c_str());
             std::string relay = loader_ini("relay", "");
             set(mm, lobby, "wl_relay", relay.c_str());
             if (relay.empty()) relay_stop(); else relay_start(relay);
@@ -323,11 +403,14 @@ struct LobbyEnterCb : CCallbackBase {
 
         std::string theirs = get("wl_modset");
         if (theirs.empty() ? g_modset_hash != 0 : theirs != ours)
-            g_block_reason = theirs.empty()
-                ? "Host has no WormsLoader mods, you have: " + g_modset
-                : "Mod set differs.\nHost: " + get("wl_mods") + "\nYou:  " + g_modset;
+            g_block_reason = "host has " + (theirs.empty() ? "no WormsLoader mods" : get("wl_mods")) + ", you have " + g_modset;
+        if (!g_block_reason.empty()) {
+            g_refusal.show = true;
+            g_refusal.vanilla_host = theirs.empty();
+            g_refusal.diffs = modset_diff(host_list(), g_modlist);
+        }
         wl_log("lobby %llx: host mod set '%s', ours %s -> %s", lobby, theirs.c_str(), ours,
-               g_block_reason.empty() ? "ok" : "REFUSED");
+               g_block_reason.empty() ? "ok" : ("REFUSED: " + g_block_reason).c_str());
         std::string relay = get("wl_relay");
         if (g_block_reason.empty() && !relay.empty()) relay_start(relay); else relay_stop();
     }
@@ -357,6 +440,7 @@ void net_install() {
     SteamNetworking_ = (Accessor_t)GetProcAddress(s, "SteamNetworking");
     SteamMatchmaking_ = (Accessor_t)GetProcAddress(s, "SteamMatchmaking");
     SteamUser_ = (Accessor_t)GetProcAddress(s, "SteamUser");
+    SteamFriends_ = (Accessor_t)GetProcAddress(s, "SteamFriends");
     SteamHTTP_ = (Accessor_t)GetProcAddress(s, "SteamHTTP");
     g_api.hook(GetProcAddress(s, "SteamAPI_RegisterCallResult"), (void*)h_RegisterCR, (void**)&o_RegisterCR);
     g_api.hook(GetProcAddress(s, "SteamAPI_UnregisterCallResult"), (void*)h_UnregisterCR, (void**)&o_UnregisterCR);

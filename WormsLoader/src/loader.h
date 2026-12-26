@@ -1,9 +1,14 @@
 // Internal to WormsLoader.dll (mods use include/wormsloader.h).
 #pragma once
 #include <windows.h>
+#include <atomic>
 #include <string>
 #include <vector>
 #include "wormsloader.h"
+
+// Bump with every loader release: players on an older version are offered the update.
+inline const char* const kLoaderName = "WormsLoader";
+inline const char* const kLoaderVersion = "1.2.1";
 
 // ---- supported games (no ASLR, image base 0x400000) ---------------------------------
 // One entry per game build. The exe file name picks the game, PE timestamp + image size pick the build;
@@ -63,6 +68,7 @@ extern const Game* g_game; // null = unknown game or build: no mods load
 extern bool g_known_build; // == (g_game != nullptr)
 extern std::string g_game_dir;
 extern std::string g_modset;      // human-readable "name@version;..." of net-affecting mods
+extern std::string g_modlist;     // all loaded mods: "name@version@file hash@n|c;..." (c = client-only), sent to the lobby
 extern unsigned g_modset_hash;    // 0 = no net-affecting mods loaded
 
 void loader_late_init(); // ui hooks + mod loading, once, outside the loader lock
@@ -99,6 +105,22 @@ void net_install();              // after steam_api.dll is loaded
 extern std::string g_net_status; // shown in the Mods menu
 extern std::string g_block_reason; // non-empty = current lobby refused (mod-set mismatch)
 double net_last_recv();
+void net_lobby_tick(); // game thread, every frame
+
+// modset.cpp: comparing mod lists between players
+struct ModDiff { std::string mod, need, has; }; // need empty = the host lacks it, has empty = the player lacks it, equal = other file
+std::vector<ModDiff> modset_diff(const std::string& host, const std::string& player); // lists as in g_modlist or g_modset
+std::string moddiff_text(const ModDiff& d);
+struct LobbyMember {
+    enum State { Ok, Unknown, Mismatch };
+    std::string name, loader, mods; // loader empty = no WormsLoader or one older than 1.2.0
+    bool host = false, me = false;
+    State state = Ok;
+    std::vector<ModDiff> diffs; // can be non-empty while Ok: same versions, different file
+};
+extern std::vector<LobbyMember> g_lobby; // empty = not in a lobby
+struct Refusal { bool show = false, vanilla_host = false; std::vector<ModDiff> diffs; };
+extern Refusal g_refusal; // why the last lobby was refused; the overlay shows it until dismissed
 
 // assets.cpp
 void assets_init();  // at the exe entry point, after the mod DLLs are loaded
@@ -106,6 +128,22 @@ void assets_frame(); // game thread, every frame
 
 // matchfix.cpp
 void matchfix_init(); // at the exe entry point, after the mod DLLs are loaded
+
+// updater.cpp
+struct UpdateFile { std::string path, asset, sha256; };
+struct Update { // one outdated mod, a new one, or the loader itself
+    enum State { Available, Busy, Done, Failed }; // Done = on disk, active after a restart
+    std::string name, version; // version = the new one
+    bool fresh = false;        // not installed yet: offered for download
+    std::string description;   // fresh only
+    std::vector<UpdateFile> files;
+    std::string error; // read only while state == Failed
+    std::atomic<int> state{Available};
+};
+void updater_init();                          // checks for updates in the background, after the mods are loaded
+const std::vector<Update*>& updater_list();   // outdated and new components; empty until the check is done
+bool version_newer(const std::string& a, const std::string& b); // a > b
+void updater_start(Update* u);                // download + install in the background
 
 // ui.cpp
 void ui_install();

@@ -1,0 +1,5 @@
+Borderless|Borderless fullscreen window: no screen flicker when you alt-tab. Off until you turn it on in its settings.
+FpsCap|Caps the frame rate, adjustable in the Mods menu.
+Reconnect|Keeps an online match running through a connection loss. Everyone in the lobby needs it.
+SkipIntro|Skips the legal screen, the intro movies and the "press any key" screen, and mutes the game until the main menu.
+TurnAlert|Flashes the taskbar button when your turn starts in an online match while you are in another window.

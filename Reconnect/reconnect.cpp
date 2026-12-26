@@ -3,9 +3,9 @@
 // The game sends only unreliable Steam P2P packets and runs its own reliability layer, so lost
 // packets are resent by the game itself once the link is back. What kills the match is
 //   (a) Steam callbacks telling the game the connection is gone, and
-//   (b) the game's own per-peer timeout (location still unknown, see CLAUDE.md).
-// (a) is handled here. For (b) the "Diagnose drops" setting logs where the game destroys a peer
-// link, which pinpoints the timeout code for the next version.
+//   (b) the game's own per-peer timeout (script value socket_recv_death).
+// (a): the callbacks are hidden. (b): the timeout is raised to "Max outage". "Diagnose drops" logs where the
+// game destroys a peer link.
 #include <windows.h>
 #include <map>
 #include "wormsloader.h"
@@ -17,11 +17,11 @@ static bool* s_diagnose;
 static std::map<WL_SteamID, double> s_peer_recv; // last packet time per peer
 
 static const WL_ModInfo kInfo = {
-    "Reconnect", "0.2.0", "WormsLoader",
-    "Keeps an online match running through a short connection loss instead of dropping you to the menu.\n\n"
-    "While packets from the match arrived within the last 'Max outage' seconds, Steam's "
-    "'connection lost' notifications are hidden from the game; the game's own netcode resends what was "
-    "lost once the link returns.\n\n"
+    "Reconnect", "0.3.0", "WormsLoader",
+    "Keeps an online match running through a connection loss instead of dropping you to the menu.\n\n"
+    "The game normally gives up on a player after about 25 seconds of silence. With this mod it waits up to "
+    "'Max outage' seconds and ignores Steam's 'connection lost' notifications for that long; the game's own "
+    "netcode resends what was lost once the link returns. If a player's game crashed, the others wait that long too.\n\n"
     "All players in the lobby need this mod (same version).",
     false, "WormsClanWars",
 };
@@ -59,6 +59,38 @@ static bool on_recv(WL_SteamID from, const void*, unsigned, void*) {
     return true;
 }
 
+// The game stores "drop this peer at" = now + link->recv_death (+0x8c, milliseconds) at two places, on every
+// packet. Both loads (6 bytes) become a call to code that takes the larger of the game's value and ours.
+static unsigned s_death_ms; // 0 = the game's own timeout
+static void __declspec(naked) load_death_eax() { // replaces: mov eax, [ebx+8Ch]
+    __asm {
+        mov eax, [ebx + 0x8c]
+        cmp eax, s_death_ms
+        jae done
+        mov eax, s_death_ms
+    done:
+        ret
+    }
+}
+static void __declspec(naked) load_death_edx() { // replaces: mov edx, [ebx+8Ch]
+    __asm {
+        mov edx, [ebx + 0x8c]
+        cmp edx, s_death_ms
+        jae done
+        mov edx, s_death_ms
+    done:
+        ret
+    }
+}
+static void patch_load(unsigned va, BYTE modrm, void (*fn)()) {
+    BYTE* at = (BYTE*)api->exe(va);
+    const BYTE expect[6] = {0x8b, modrm, 0x8c, 0, 0, 0};
+    BYTE code[6] = {0xe8, 0, 0, 0, 0, 0x90}; // call fn; nop
+    *(int*)(code + 1) = (int)((BYTE*)fn - (at + 5));
+    if (memcmp(at, expect, 6) || api->patch(at, code, 6)) api->log("[Reconnect] cannot patch the timeout at %08x", va);
+}
+static void on_frame(void*) { s_death_ms = *s_enabled ? *s_max_outage * 1000u : 0; }
+
 // Peer link object (vtable 0xdffe58), slot 0 = scalar deleting destructor. Steam ID at +0xf0.
 typedef void*(__thiscall* LinkDtor_t)(void*, unsigned);
 static LinkDtor_t o_LinkDtor;
@@ -85,5 +117,8 @@ extern "C" __declspec(dllexport) void WL_ModInit(const WL_Api* a) {
     s_diagnose = api->setting_bool("diagnose", "Diagnose drops (log to WormsLoader.log)", true);
     api->on_steam_callback(on_steam_callback, nullptr);
     api->on_recv(on_recv, nullptr);
+    api->on_frame(on_frame, nullptr);
+    patch_load(0x521935, 0x93, load_death_edx); // connection established
+    patch_load(0x522b78, 0x83, load_death_eax); // packet received
     api->hook(api->exe(0x523750), (void*)h_LinkDtor, (void**)&o_LinkDtor);
 }

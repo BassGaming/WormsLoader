@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdarg>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 
 std::vector<Mod*> g_mods;
@@ -12,6 +14,7 @@ const Game* g_game;
 bool g_known_build = false;
 std::string g_game_dir;
 std::string g_modset;
+std::string g_modlist;
 unsigned g_modset_hash = 0;
 
 static FILE* g_logf;
@@ -89,6 +92,13 @@ static void init_mods() {
     // Mods are sorted by name, so the string is the same on every machine with the same set.
     for (Mod* m : g_mods)
         if (m->error.empty() && !m->client_only) g_modset += m->name + "@" + m->version + ";";
+    for (Mod* m : g_mods) {
+        if (!m->error.empty()) continue;
+        std::ifstream f(m->dir + m->name + ".dll", std::ios::binary); // built-in mods have no file: hash of nothing
+        char hash[16];
+        sprintf_s(hash, "%08x", fnv1a(std::string(std::istreambuf_iterator<char>(f), {})));
+        g_modlist += m->name + "@" + m->version + "@" + hash + (m->client_only ? "@c;" : "@n;");
+    }
     g_modset_hash = g_modset.empty() ? 0 : fnv1a(std::string(g_game->build) + "|" + g_modset);
     wl_log("mod set: '%s' hash %08x", g_modset.c_str(), g_modset_hash);
 }
@@ -111,6 +121,7 @@ void loader_late_init() {
     if (g_known_build) {
         init_mods();
     }
+    updater_init(); // also on an unknown build: a newer loader may support it
 }
 
 typedef HRESULT(WINAPI* DI8Create_t)(HINSTANCE, DWORD, REFIID, LPVOID*, void*);
