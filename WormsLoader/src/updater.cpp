@@ -1,6 +1,7 @@
 // Updater: compares the installed loader and mods with update.txt of the latest GitHub release and, when the
 // player asks for it, downloads only the files of the outdated ones. A loaded DLL can be renamed but not
 // overwritten, so the old file moves to *.wl_old (deleted on the next launch) and the new one takes its place.
+// The Nexus Mods build (WL_NEXUS) only reads the two text lists; the download and install code isn't compiled in.
 #include "loader.h"
 #include <bcrypt.h>
 #include <winhttp.h>
@@ -14,7 +15,6 @@ namespace fs = std::filesystem;
 const char* g_update_url = "https://github.com/BassGaming/WormsLoader/releases/latest/download/";
 static std::vector<Update*> s_updates; // written once by the check thread, then only read
 static std::atomic<bool> s_ready;
-static std::mutex s_install_mx;
 
 const std::vector<Update*>& updater_list() {
     static const std::vector<Update*> none;
@@ -57,6 +57,7 @@ static bool http_get(const std::string& url, std::string* out, std::string* err)
     }
 }
 
+#ifndef WL_NEXUS
 static std::string sha256_hex(const std::string& data) { // "" on failure
     BCRYPT_ALG_HANDLE alg = nullptr;
     BCRYPT_HASH_HANDLE h = nullptr;
@@ -72,6 +73,7 @@ static std::string sha256_hex(const std::string& data) { // "" on failure
     }
     return hex;
 }
+#endif
 
 bool version_newer(const std::string& a, const std::string& b) { // a > b; an unreadable version counts as 0
     int x[3] = {}, y[3] = {};
@@ -113,6 +115,9 @@ bool update_parse(const std::string& text, const std::vector<std::pair<std::stri
     }
     return true;
 }
+
+#ifndef WL_NEXUS
+static std::mutex s_install_mx;
 
 static bool install(Update* u) {
     // Download and check everything first; only then touch the installed files.
@@ -169,6 +174,7 @@ void updater_start(Update* u) {
         run(u);
     }).detach();
 }
+#endif
 
 // Leftovers of the last update. If the game was killed between the two renames, the old file goes back.
 static void cleanup() {

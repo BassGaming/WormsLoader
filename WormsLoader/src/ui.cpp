@@ -129,6 +129,28 @@ static Update* find_update(const std::string& name) {
     return nullptr;
 }
 
+#ifdef WL_NEXUS
+static const char* const kEdition = "  (Nexus Mods version)";
+static const char* const kNewLabel = "  (not installed)";
+static const char* const kNexusNote =
+    "You are using the Nexus Mods version. Nexus Mods does not allow auto-updaters, so you have to download updates "
+    "manually:\nnexusmods.com/wormsclanwars/mods/1\nOnly the GitHub version has the auto-updater.";
+
+static void draw_nexus_note() {
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImMin(ImGui::GetFontSize() * 34, ImMax(ImGui::GetContentRegionAvail().x, ImGui::GetFontSize() * 20)));
+    ImGui::TextUnformatted(kNexusNote);
+    ImGui::PopTextWrapPos();
+}
+
+static void draw_update(const std::string& name) {
+    if (Update* u = find_update(name))
+        ImGui::TextColored(kYellow, u->fresh ? "New mod: %s %s" : "Update available: %s %s", name.c_str(), u->version.c_str());
+}
+#else
+static const char* const kEdition = "";
+static const char* const kNewLabel = "  (download)";
+static void draw_nexus_note() {}
+
 static void draw_update(const std::string& name) {
     Update* u = find_update(name);
     if (!u) return;
@@ -140,6 +162,7 @@ static void draw_update(const std::string& name) {
         if (ImGui::Button(((u->fresh ? "Download " : "Update ") + name + (u->fresh ? " " : " to ") + u->version).c_str())) updater_start(u);
     }
 }
+#endif
 
 // Big message at the top of the main menu for 20 s. The text lets clicks through; only the button takes them.
 static void draw_update_banner(bool visible) {
@@ -173,11 +196,15 @@ static void draw_update_banner(bool visible) {
     ImGui::TextColored(kYellow, "%s", title[phase]);
     ImGui::SetWindowFontScale(1.5f);
     ImGui::TextWrapped("%s%s", info[phase], names[phase].c_str());
+#ifdef WL_NEXUS
+    ImGui::TextWrapped("%s", kNexusNote);
+#endif
     y += ImGui::GetWindowHeight();
     ImGui::End();
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(2);
 
+#ifndef WL_NEXUS
     if (phase != Update::Available) return;
     ImGui::SetNextWindowPos(ImVec2(cx, y), ImGuiCond_Always, ImVec2(.5f, 0));
     ImGui::Begin("##wlupdatebtn", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoFocusOnAppearing);
@@ -185,6 +212,7 @@ static void draw_update_banner(bool visible) {
     if (ImGui::Button("Update now"))
         for (Update* u : updater_list()) if (!u->fresh) updater_start(u);
     ImGui::End();
+#endif
 }
 
 static void draw_hotkey(Hotkey& h, Mod* m) {
@@ -213,11 +241,12 @@ static void draw_refusal() {
     draw_diffs(g_refusal.diffs);
     if (g_refusal.diffs.empty()) ImGui::BulletText("The host has another game version.");
     ImGui::Separator();
-    bool host_behind = false;
+    bool host_behind = false, update = false;
     for (auto& d : g_refusal.diffs) {
         if (!d.has.empty() && (d.need.empty() || version_newer(d.has, d.need))) { host_behind = true; continue; }
-        if (find_update(d.mod)) draw_update(d.mod);
+        if (find_update(d.mod)) { draw_update(d.mod); update = true; }
     }
+    if (update) draw_nexus_note();
     if (g_refusal.vanilla_host) ImGui::TextUnformatted("Ask the host to install WormsLoader, or remove these mods from your Mods folder.");
     else if (host_behind) ImGui::TextUnformatted("The host is missing something you have: ask the host to update.");
     if (ImGui::Button("OK")) g_refusal.show = false;
@@ -292,6 +321,7 @@ static void draw_new_page(Update* u) {
     ImGui::TextWrapped("%s", u->description.c_str());
     ImGui::Spacing();
     draw_update(u->name);
+    draw_nexus_note();
 }
 
 // New mods are announced on the Mods button until the player has opened the menu once.
@@ -302,8 +332,9 @@ static std::string new_mods() {
 }
 
 static void draw_loader_page() {
-    ImGui::Text("%s  v%s", kLoaderName, kLoaderVersion);
+    ImGui::Text("%s  v%s%s", kLoaderName, kLoaderVersion, kEdition);
     draw_update(kLoaderName);
+    draw_nexus_note();
     ImGui::TextWrapped("WormsLoader loads the mods in <game>\\Mods. Online, everyone in a lobby must run the same "
                        "game build and the same mods (client-only mods excepted); other lobbies are refused.");
     ImGui::Separator();
@@ -325,6 +356,7 @@ static void draw_mod_page(Mod* m) {
     ImGui::Text("%s  v%s", m->name.c_str(), m->version.c_str());
     if (!m->author.empty()) ImGui::TextDisabled("by %s", m->author.c_str());
     draw_update(m->name); // before the error: an update may fix a mod that doesn't load
+    if (find_update(m->name)) draw_nexus_note();
     if (m->client_only) ImGui::TextDisabled("client-only (does not affect other players)");
     if (!m->error.empty()) { ImGui::TextColored(ImVec4(1, .4f, .4f, 1), "Error: %s", m->error.c_str()); return; }
     ImGui::Separator();
@@ -392,7 +424,7 @@ static void draw() {
                     Update* u = updater_list()[i];
                     if (!u->fresh || (u->state == Update::Done) != (done == 1)) continue;
                     if (!header) { ImGui::SeparatorText("New mods"); header = true; }
-                    std::string label = u->name + (done ? "  v" + u->version + "  (restart)" : "  (download)");
+                    std::string label = u->name + (done ? "  v" + u->version + "  (restart)" : kNewLabel);
                     if (ImGui::Selectable(label.c_str(), s_selected == kPageNew + i)) s_selected = kPageNew + i;
                 }
             }

@@ -6,7 +6,7 @@ It works only with the current Steam version of the game (build 01.83.31.37). Wi
 
 ## Install
 
-1. Download `WormsLoader-<version>.zip` from the [Releases](https://github.com/BassGaming/WormsLoader/releases) page or [Nexus Mods](https://www.nexusmods.com/wormsclanwars/mods/1).
+1. Download `WormsLoader-<version>.zip` from the [Releases](https://github.com/BassGaming/WormsLoader/releases) page (updates itself in the game) or from [Nexus Mods](https://www.nexusmods.com/wormsclanwars/mods/1) (you download updates by hand). Both play together.
 2. Open the game folder: in Steam, right-click **Worms Clan Wars** → **Manage** → **Browse local files**. This is the folder with `WormsClanWars.exe`.
 3. Close the game, then extract the zip into that folder. Afterwards `dinput8.dll` and the `Mods` folder sit next to `WormsClanWars.exe`.
 4. Start the game. The main menu now has a **Mods** button.
@@ -35,6 +35,8 @@ From version 1.1.0 on, WormsLoader asks GitHub for new versions each time the ga
 - New mods from this project appear under **New mods** in the Mods menu, each with a download button (from version 1.2.0 on).
 - You can ignore the message and keep playing. Your settings are kept either way.
 
+**Nexus Mods version:** Nexus Mods doesn't allow auto-updaters, so this version shows the same message but can't download anything. Get the new zip by hand and extract it over the old files; your settings are kept. The Mods menu shows "(Nexus Mods version)" on the WormsLoader page.
+
 Version 1.0.0 has no updater: install the newest zip by hand once.
 
 ## Playing online
@@ -60,7 +62,7 @@ Requires Visual Studio 2019 Build Tools (C++), CMake and Python 3.
 ```
 build.bat                                # Win32 Release -> build\out, runs the self-tests
 powershell -File install.ps1 -GameDir "<game folder>"
-powershell -File release.ps1              # files for a GitHub release -> build\release
+powershell -File release.ps1              # GitHub release -> build\release, Nexus Mods zip -> build\nexus
 ```
 
 The mod API is a single header, [`WormsLoader/include/wormsloader.h`](WormsLoader/include/wormsloader.h). [`Example/`](Example) is a template mod showing every setting type and a hotkey. Each folder's `CLAUDE.md` holds the technical notes.

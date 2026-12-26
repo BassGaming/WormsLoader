@@ -19,11 +19,13 @@ static std::string slurp(const std::string& p) {
     std::ifstream f(p, std::ios::binary);
     return {std::istreambuf_iterator<char>(f), {}};
 }
+#ifndef WL_NEXUS
 static int finish(Update* u) {
     updater_start(u);
     while (u->state == Update::Busy) Sleep(10);
     return u->state;
 }
+#endif
 
 // Driven by test_update.py, which serves the release files and prepares the game folder.
 static int test_update(const char* url, const char* dir) {
@@ -42,12 +44,16 @@ static int test_update(const char* url, const char* dir) {
     auto& l = updater_list();
     assert(l.size() == 4 && l[0]->name == "WormsLoader" && l[1]->name == "Good" && l[2]->name == "Bad");
     assert(!l[1]->fresh && l[3]->fresh && l[3]->name == "NotInstalled" && l[3]->description == "A | new mod");
+#ifdef WL_NEXUS // reports the same updates, leaves the files alone
+    assert(slurp(g_game_dir + "dinput8.dll") == "old loader" && !std::ifstream(mods + "NotInstalled\\NotInstalled.dll"));
+#else
     assert(finish(l[1]) == Update::Done);
     assert(l[0]->state == Update::Done && slurp(g_game_dir + "dinput8.dll") == "new loader"); // came along first
     assert(slurp(good) == "new good" && slurp(mods + "Good\\data\\a.txt") == "new data");
     assert(finish(l[2]) == Update::Failed); // wrong checksum: nothing touched
     assert(slurp(mods + "Bad\\Bad.dll") == "old bad");
     assert(finish(l[3]) == Update::Done && slurp(mods + "NotInstalled\\NotInstalled.dll") == "x");
+#endif
     puts("update test ok");
     return 0;
 }

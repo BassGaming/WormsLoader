@@ -10,3 +10,4 @@ cd /d "%~dp0"
 build\WormsLoader\Release\wl_selftest.exe || exit /b 1
 python WormsLoader\server\test_relay.py || exit /b 1
 python WormsLoader\test\test_update.py build\WormsLoader\Release\wl_selftest.exe || exit /b 1
+python WormsLoader\test\test_update.py build\WormsLoader\Release\wl_selftest_nexus.exe || exit /b 1

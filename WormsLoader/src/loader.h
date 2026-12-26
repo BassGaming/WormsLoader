@@ -143,7 +143,9 @@ struct Update { // one outdated mod, a new one, or the loader itself
 void updater_init();                          // checks for updates in the background, after the mods are loaded
 const std::vector<Update*>& updater_list();   // outdated and new components; empty until the check is done
 bool version_newer(const std::string& a, const std::string& b); // a > b
+#ifndef WL_NEXUS // the Nexus Mods build has no auto-updater: it only tells the player what is out of date
 void updater_start(Update* u);                // download + install in the background
+#endif
 
 // ui.cpp
 void ui_install();
