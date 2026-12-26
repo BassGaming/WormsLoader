@@ -176,3 +176,32 @@ Cg profiles are ARB assembly programs (`GL_VERTEX_PROGRAM_ARB` / `GL_FRAGMENT_PR
 | `0x6cb0d0` | Fragment profile on | context `+0x2e0` profile, `+0x2e5` enabled flag; off = `0x6cb110` |
 | `0x6cb150` | Vertex profile off | context `+0x2dc` profile, `+0x2e4` enabled flag |
 | `0x6cb1d0` | Pick fragment profile | latest Cg profile, or GLSL (0x1b60) when the vendor check returns 2 |
+
+## Found for ChaosMode 1.1.0 (static)
+**Turn logic:** tick `0x889f90` (stdcall TurnLogic*, key), state `+0x3c`: 8 hot seat, 0xb in turn (`0x8884e0`), 0xd damage applied mid-turn (`0x8891e0`), 0xe retreat (`0x8877d0`), 0xf settling (`0x889a20`), 0x19 leaving play. `*(TurnLogic + 0x34) + 0x28` = 3: turn over.
+Turn stats (`*0x194f6b0`): `+0x38` team, `+0x3c` worm index, `+0x50` water level, `+0x58` gadget busy, `+0x59` someone hurt, `+0x5a` active worm hurt, `+0x5b` fired.
+Worm states (`+0x1a8`) below 8: 1 Stable, 2 Walking, 4 Turning.
+
+| Address | Name | Notes |
+|---|---|---|
+| `0x8875f0` | Leave turn | stdcall(TurnLogic*) ret 4, 5 callers; goes to state 0xf, which waits until `0x886050` (esi = TurnLogic) says nothing moves. Recorded damage is applied after that |
+| `0x7d9750` | Worm: apply recorded damage | Worm vtable `+0x8c`, calls `0x957f50` |
+| `0x7d4a10` | Worm::SetHealth | thiscall(worm, int) |
+| `0x7d3450` | Activate the worm at the hot seat | runs before PickWind |
+| `0x967fd0` + `0x7d3330` | Worm Select | first: edi = worm index, stack turn stats, sets `+0x3c`; second: eax = WormMan, makes that worm the active one |
+| `0x7e0320` | Worm event handler | reads the story: Shock-Limit, Damage-Fall, Damage-Health, Lightning, resurrection (from `0x7e092e`) |
+| TakeDamage return addresses | | `0x7e0420` / `0x7e043a` blast, `0x7e05b7` fire, `0x7e06f1` fall, `0x7e0804` Damage-Health |
+| `0x7d6d00` | Resurrection start | esi = dead worm: `+0x1d8` = 1, state 1, then 0x4000. The game then gives health, `0x7d6e80` (on), teleport, vtable `+0x74` (0), `0x884a80` (stdcall `*0x1914ec8`), `0x7d6840` (eax = worm, sensors), `0x821990` (eax = `*0x19507ac`) |
+| `0x7d88f0` | Dead state enter | the body stays, as the gravestone |
+| `0x8d1700` | Anything still moving? | stdcall(`*0x194f734`): list of up to 32 kinds of activity |
+| `0x9a6b10` | Team name | ecx = team, stack XString* out, caller cleans |
+| `0x7b69c0` | Send "Select" (weapon choice) | esi = id (one byte), stack 1 = stamp 33 ms ahead, caller cleans. Nothing happens offline (`*0x19db2dc` = 0) or if the player on turn isn't at this PC (`*0x19db2f8` `+0x30` = 0) |
+| `0x7b6220` | Read "Select" | edi = int* id, al = got one that is due. Polled every tick by HudEquipPanel `0x89f190`. Ids above 0x46 are only logged as `[unknown equip]` |
+| `0x7b60f0` / `0x7b6870` | Read the second panel message / send purchase | |
+| `0x8dbcc0` / `0x93fd20` | Payload detonate / its explosion | the payload is still at its place when `0x8c27d0` runs |
+| `0x8e21a0` / `0x8e2fc0` | Mine: light the fuse / burning | state 2 ends at `+0x104` (match time `*0x194f618` `+0x2c`) |
+| `0x90c6a0` | Armageddon launch | random x = rnd * land `+0x10e0`, y = land `+0x10e4` + 240 (land = `*0x1950854`: width, height) |
+| `0x91f580` | Lightning strike | hits through a sensor, no ExplosionMan |
+
+Payload types: 1 Bazooka, 2 Homing, 3 Grenade, 4 Cluster, 5 Banana, 6 DragonBall, 7 Sheep, 8 HolyHandGrenade, 9 SuperSheep, 10 Petrol, 13 Napalm, 14 Armageddon, 15 Buffalo, 16 SentryGun, 17 Donkey, 18 BunkerBuster, 19 Mine, 20 Dynamite, 21 AirStrike, 22 OldLady, 23 Skunk, 24 Mole, 25 Electromagnet, 26 FlameThrower, 27 Poison, 28 BoggyBGrenade, 29 WaterBomb, 30 WaterStrike, 31-35 crates (health, weapon, utility, coin, vital), 36 Barrel, 37 PlugHole, 38 Explosion, 39 PoisonBomb, 40 WormCharm, 41 MegaMortar, 42 BovineStrike.
+`0x937e70` always launches stage 0 of a weapon (Drop `+0x10` = 0), so cluster fragments can't be spawned with it.

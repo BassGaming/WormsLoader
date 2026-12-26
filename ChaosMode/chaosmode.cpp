@@ -17,9 +17,9 @@ static int* s_change;
 static bool *s_explain, *s_wanted[kEffects];
 
 static const WL_ModInfo kInfo = {
-    "ChaosMode", "1.0.0", "WormsLoader",
+    "ChaosMode", "1.1.0", "WormsLoader",
     "A new random effect every round: low gravity, tornado winds, giant worms, one weapon for everyone and more. "
-    "The lobby host's setting decides, and everyone in the lobby needs the mod.",
+    "The lobby host's setting decides, and everyone in the lobby needs the mod. Off until you turn it on.",
     false, "WormsClanWars",
 };
 
@@ -65,6 +65,28 @@ static const struct { const char *name, *what; } kText[] = {
     {"Mirror world", "left and right are swapped"},
     {"Blind aim", "no crosshair, no power bar"},
     {"Panic turn", "15 seconds per turn, no retreat time"},
+    {"Weapon roulette", "your weapon changes every 3 seconds until you fire"},
+    {"Recoil", "firing throws you backwards"},
+    {"Cluster everything", "every explosion drops 3 bomblets"},
+    {"Magnet shells", "shots curve towards the nearest enemy"},
+    {"Portal shot", "worms you hit land in a random spot, unhurt"},
+    {"Recall", "press the key to jump back to where you were 5 seconds ago"},
+    {"Tethered", "you can't get far away from your nearest teammate"},
+    {"Explosive steps", "every jump leaves a small mine, 3 seconds"},
+    {"Lightning storm", "after each turn lightning hits the highest worm"},
+    {"Meteor shower", "4 meteors fall after each turn"},
+    {"Floor is lava", "10 damage per turn on the lowest third of the map"},
+    {"Healing zone", "end your turn in the zone for 30 HP"},
+    {"King of the hill", "the highest worm gains 15 HP per turn"},
+    {"Zombies", "a dead worm comes back with 1 HP"},
+    {"Sudden scare", "everyone shows 1 HP, the real health comes back later"},
+    {"Health swap", "hit an enemy to swap your health with theirs"},
+    {"Friendly fire bonus", "hurt your own team to get a crate"},
+    {"Pacifist prize", "do no damage in your turn to gain 30 HP"},
+    {"Body swap", "you control a random enemy worm"},
+    {"Double trouble", "two effects at once"},
+    {"Vote", "everyone who isn't on turn picks the next effect"},
+    {"Jinx", "the weakest team picks the next effect and who gets it"},
     {"Mystery", "a hidden effect, find out which one"},
 };
 static_assert(sizeof kText / sizeof *kText == kEffects, "one line per effect, in the order of the enum");
@@ -72,14 +94,15 @@ static_assert(sizeof kText / sizeof *kText == kEffects, "one line per effect, in
 // Categories of the settings page.
 static constexpr struct { const char* title; Effects effects; } kGroups[] = {
     {"Worms and movement", bit(LowGravity) | bit(BigWorms) | bit(MoonBoots) | bit(IceRink) | bit(BouncyCastle) | bit(GlassLegs)
-        | bit(GluedBoots) | bit(SwapMeet) | bit(Homesick)},
+        | bit(GluedBoots) | bit(SwapMeet) | bit(Homesick) | bit(Recall) | bit(Tethered) | bit(ExplosiveSteps)},
     {"Weapons and shots", bit(ForcedWeapon) | bit(OpenArsenal) | bit(DoubleTap) | bit(ShotgunWedding) | bit(Boomerang) | bit(ShortFuse)
-        | bit(Sticky) | bit(RubberAmmo) | bit(Butterfingers)},
+        | bit(Sticky) | bit(RubberAmmo) | bit(Butterfingers) | bit(WeaponRoulette) | bit(Recoil) | bit(Magnet) | bit(PortalShot)},
     {"Damage and health", bit(Invincible) | bit(SuperDamage) | bit(Roulette) | bit(OppositeDay) | bit(Vampire) | bit(SharedPain)
-        | bit(RobinHood) | bit(Bounty) | bit(HotPotato)},
-    {"Explosions and land", bit(SuperExplosions) | bit(Pinball) | bit(SwissCheese) | bit(SolidGround) | bit(VolatileWorms)},
-    {"Map and weather", bit(Tornado) | bit(RisingTide) | bit(CrateRain) | bit(Minefield) | bit(BarrelParty)},
-    {"Handicaps and surprises", bit(FogOfWar) | bit(MirrorWorld) | bit(BlindAim) | bit(PanicTurn) | bit(Mystery)},
+        | bit(RobinHood) | bit(Bounty) | bit(HotPotato) | bit(Zombies) | bit(SuddenScare) | bit(HealthSwap) | bit(FriendlyFire) | bit(Pacifist)},
+    {"Explosions and land", bit(SuperExplosions) | bit(Pinball) | bit(SwissCheese) | bit(SolidGround) | bit(VolatileWorms) | bit(Cluster)},
+    {"Map and weather", bit(Tornado) | bit(RisingTide) | bit(CrateRain) | bit(Minefield) | bit(BarrelParty) | bit(LightningStorm) | bit(Meteors) | bit(Lava)
+        | bit(HealingZone) | bit(KingOfHill)},
+    {"Handicaps and surprises", bit(FogOfWar) | bit(MirrorWorld) | bit(BlindAim) | bit(PanicTurn) | bit(BodySwap) | bit(DoubleTrouble) | bit(Vote) | bit(Jinx) | bit(Mystery)},
 };
 constexpr Effects grouped() { Effects e = 0; for (auto& g : kGroups) e ^= g.effects; return e; }
 static_assert(grouped() == kAll, "every effect belongs to exactly one category");
@@ -118,6 +141,8 @@ static BYTE* active_worm() {
 }
 static float& gravity() { return at<float>(0x195cf74 + 0x12cc * at<int>(0x1970648)); }
 static int team_count() { int n = at<int>(0x195b340); return n < 4 ? n : 4; } // the ammo tables hold 4 teams
+
+static bool simulating() { return at<BYTE>(0x1950810) != 0; } // the game's trajectory previews and replays
 
 // The game's synchronised random generator, 0 <= x < 1. Only call it from game logic.
 static float rnd() {
@@ -178,7 +203,9 @@ static BYTE s_ammo[4][kWeapons], s_delay[4][kWeapons]; // before ForcedWeapon / 
 static float s_size[16];                       // the worms' own scale while BigWorms is active
 static unsigned s_big;                         // bit per worm that is enlarged
 
-static bool is(Effect e) { return s_active && s_rounds.effect == e; }
+static Effects s_live; // in force right now: a jinx only counts in its victim's turns
+
+static bool is(Effect e) { return s_active && (s_live & bit(e)); }
 
 // ---- worms: position, speed, stats ------------------------------------------------------
 struct Vec { float x, y; };
@@ -212,6 +239,27 @@ static BYTE* random_worm(BYTE* except, unsigned skip = 0) { // skip = bit per wo
     return n ? pool[Rounds::draw(n, rnd)] : nullptr;
 }
 
+static int index_of(BYTE* w) {
+    for (int i = 0; i < worm_count() && i < 16; i++) if (worm(i) == w) return i;
+    return -1;
+}
+static int team_of(BYTE* w) { return at<int>(w, 0x48); }
+static void set_health(BYTE* w, int hp) { ((void(__fastcall*)(BYTE*, void*, int))0x7d4a10)(w, nullptr, hp); }
+static BYTE* highest_worm() {
+    BYTE* top = nullptr;
+    for (int i = 0; i < worm_count(); i++) if (alive(worm(i)) && (!top || pos(worm(i)).y > pos(top).y)) top = worm(i);
+    return top;
+}
+static unsigned living_teams() {
+    unsigned teams = 0;
+    for (int i = 0; i < worm_count(); i++) if (alive(worm(i))) teams |= 1u << (team_of(worm(i)) & 31);
+    return teams;
+}
+static unsigned now() { return at<unsigned>(at<BYTE*>(0x194f618), 0x2c); } // match time in ms, the same on every PC
+// 1 stable, 2 walking, 4 turning; + 8 jumping, 0x10 falling: the worm moves by itself, no tool or blast involved
+static bool on_foot(BYTE* w) { return (at<int>(w, 0x1a8) & 7) != 0; }
+static bool moves_itself(BYTE* w) { return (at<int>(w, 0x1a8) & 0x1f) != 0; }
+
 static float& stat(BYTE* w, int id) { return at<float>(at<BYTE*>(0x1950828), 0x368 + 4 * (16 * id + at<int>(w, 0x1bc))); }
 
 // ---- state of the single effects ----------------------------------------------------------
@@ -231,12 +279,35 @@ static int s_launched;                   // payloads launched so far
 static int s_watch_mines; static BYTE s_mine_state[32]; // Minefield: ticks left to log what its mines do
 static BYTE *s_duds, s_duds_was; // Minefield: its mines stay mostly duds for the rest of the match
 static const char kDeathBlast[] = "Gadget NullGadget Payload WormDeathBlast";
+static const char kGrenadeBlast[] = "Gadget NullGadget Payload GrenadeRound";
 static const char kHolyBlast[] = "Gadget NullGadget Payload HolyHandGrenadeRound";
 static char s_death_story[64] = "Gadget NullGadget Payload WormDeathBlast"; // read by the game at every worm death
 constexpr float kBlast = 2.f;
 static float s_blast_distance = 1;
 static bool s_glued, s_solid; // is(GluedBoots), is(SolidGround) as plain flags for the naked hooks
 static int s_walk_channel = -1;
+// Single turns
+static BYTE* s_turn_worm;                // whose turn it is
+static bool s_turn_over, s_dealt;        // the worm can't act any more; it hurt another worm
+static int s_turn_shots, s_turn_ticks;   // s_launched when the turn began; ticks since then
+static Vec s_recoil;                     // Recoil: speed due in the next tick
+static BYTE* s_magnet[8];                // Magnet: shots in flight
+static unsigned s_portal;                // PortalShot: bit per worm to move in the next tick
+constexpr int kRecallTicks = 150;        // 5 s
+static Vec s_past[kRecallTicks]; static int s_past_n;
+static float s_tether; static int s_pull; // Tethered: allowed distance, ticks until the next pull
+static int s_last_state;                 // ExplosiveSteps
+static BYTE* s_swap_hp; static bool s_swapped_hp; // HealthSwap
+static bool s_crate_due, s_crate_given;  // FriendlyFire
+// Whole rounds
+static BYTE* s_small[24];                // bomblets and jump mines: half as big, and no bomblets of their own
+static Vec s_cluster[6]; static int s_cluster_n; // Cluster: explosions that drop bomblets in the next tick
+static Vec s_zone; static bool s_zoned;  // HealingZone
+static int s_real_hp[16]; static unsigned s_scared; // SuddenScare
+static int s_chooser;                    // Jinx: the team that decides
+static char s_team[4][40];               // team names, display only
+static bool s_shooting, s_spawning; static BYTE* s_spawned; // which kind of launch h_launch sees
+static float s_scale = 1;                // size of the explosion being worked out
 static BYTE& dud_mines() { return at<BYTE>(0x195cf38 + 0x12cc * at<int>(0x1970648)); }
 
 // An explosion of the given story at a worm, built the way the game does it for a dying worm (0x7e0f30).
@@ -272,7 +343,7 @@ static void explode(BYTE* w, const char* story) {
 }
 
 static void scale_moves(bool on) {
-    bool moon = s_rounds.effect == MoonBoots;
+    bool moon = s_live & bit(MoonBoots);
     for (int i = 0; i < worm_count() && i < 16; i++) {
         BYTE* w = worm(i);
         if (!w || (!on && !(s_changed >> i & 1))) continue;
@@ -289,45 +360,106 @@ static void scale_moves(bool on) {
     if (!on) s_changed = 0;
 }
 
-static void lay_mines() {
+// The game's search for a free spot tries places with a real body, so lend it a worm's and put that back.
+static bool random_spot(Vec& out) {
     BYTE* w = active_worm();
     if (!alive(w)) w = random_worm(nullptr);
-    if (!w) return;
+    if (!w) return false;
+    BYTE *b = body(w), *phys = at<BYTE*>(0x194f6c8);
+    Vec was = at<Vec>(b, 0x50), was2 = at<Vec>(b, 0x74);
+    float spot[3] = {-1, -1, -1};
+    WORD handle = at<WORD>(w, 0x2c);
+    ((void(__stdcall*)(void*, float*, void*))0x7aed10)(at<void*>(0x1950854), spot, w + 0x2c);
+    at<Vec>(b, 0x50) = was; at<Vec>(b, 0x74) = was2;
+    __asm {
+        pushad
+        movzx edi, handle
+        mov esi, phys
+        mov eax, 0x953390
+        call eax
+        popad
+    }
+    out = {spot[0], spot[1]};
+    return spot[0] > 0;
+}
+
+// Puts a payload on the map, null if the game has none left of its kind.
+static BYTE* spawn(int weapon, int type, Vec where) {
+    float spot[3] = {where.x, where.y, 0};
+    s_spawned = nullptr;
+    s_spawning = true;
+    ((void(__stdcall*)(void*, int, int, float*, int))0x937e70)(at<void*>(0xf33c10), weapon, type, spot, 0);
+    s_spawning = false;
+    return s_spawned;
+}
+static void remember_small(BYTE* p) { for (auto& s : s_small) if (!s) { s = p; return; } }
+
+static void lay_mines() {
     if (!s_duds) { s_duds = &dud_mines(); s_duds_was = *s_duds; *s_duds = 1; }
-    int before = s_launched;
+    int mines = 0;
     // A mine arms 4 seconds after it appears and goes off at once if a worm is near, so it needs some distance.
-    auto near_worm = [](float x, float y) {
+    auto near_worm = [](Vec at) {
         for (int i = 0; i < worm_count(); i++) {
             if (!alive(worm(i))) continue;
-            float dx = pos(worm(i)).x - x, dy = pos(worm(i)).y - y;
+            float dx = pos(worm(i)).x - at.x, dy = pos(worm(i)).y - at.y;
             if (dx * dx + dy * dy < 60 * 60) return true;
         }
         return false;
     };
-    for (int tries = 0; tries < 100 && s_launched - before < 25; tries++) {
-        // The game's search for a free spot tries places with a real body, so lend it the worm's and put that back.
-        BYTE *b = body(w), *phys = at<BYTE*>(0x194f6c8);
-        Vec was = at<Vec>(b, 0x50), was2 = at<Vec>(b, 0x74);
-        float spot[3] = {-1, -1, -1};
-        WORD handle = at<WORD>(w, 0x2c);
-        ((void(__stdcall*)(void*, float*, void*))0x7aed10)(at<void*>(0x1950854), spot, w + 0x2c);
-        at<Vec>(b, 0x50) = was; at<Vec>(b, 0x74) = was2;
-        __asm {
-            pushad
-            movzx edi, handle
-            mov esi, phys
-            mov eax, 0x953390
-            call eax
-            popad
-        }
-        if (spot[0] <= 0 || near_worm(spot[0], spot[1])) continue;
-        int had = s_launched;
-        ((void(__stdcall*)(void*, int, int, float*, int))0x937e70)(at<void*>(0xf33c10), 25, 19, spot, 0); // Mine, kPayload_Mine
-        if (s_launched == had) break; // the game holds 32 mines at most
+    for (int tries = 0; tries < 100 && mines < 25; tries++) {
+        Vec spot;
+        if (!random_spot(spot) || near_worm(spot)) continue;
+        if (!spawn(25, 19, spot)) break; // Mine, kPayload_Mine; the game holds 32 at most
+        mines++;
     }
-    api->log("[ChaosMode] %d mines", s_launched - before);
+    api->log("[ChaosMode] %d mines", mines);
     memset(s_mine_state, 0xff, sizeof s_mine_state);
     s_watch_mines = 600;
+}
+
+// Brings one dead worm back, the way the game does it at 0x7e098b. Only for teams still in the match.
+static void raise_dead() {
+    unsigned teams = living_teams();
+    BYTE* pool[16]; int n = 0;
+    for (int i = 0; i < worm_count() && i < 16; i++) {
+        BYTE* w = worm(i);
+        if (w && at<WORD>(w, 0x2c) != 0xffff && health(w) <= 0 && !(at<BYTE>(w, 0x54) & 1) && (teams >> (team_of(w) & 31) & 1)) pool[n++] = w;
+    }
+    Vec spot;
+    if (!n || !random_spot(spot)) return api->log("[ChaosMode] zombies: %d dead worms, nobody came back", n);
+    BYTE* w = pool[Rounds::draw(n, rnd)];
+    void* hud = at<void*>(0x19507ac);
+    __asm {
+        pushad
+        mov esi, w
+        mov eax, 0x7d6d00 // state Resurrection
+        call eax
+        popad
+    }
+    set_health(w, 1);
+    __asm {
+        pushad
+        mov esi, w
+        push 1
+        push 1
+        mov eax, 0x7d6e80 // back in the match, body included
+        call eax
+        popad
+    }
+    ((void(__stdcall*)(BYTE*, int, float, float))0x7d6600)(w, 0, spot.x, spot.y);
+    ((void(__fastcall*)(BYTE*, void*, int))at<void*>(at<void*>(w, 0), 0x74))(w, nullptr, 0);
+    ((void(__stdcall*)(void*))0x884a80)(at<void*>(0x1914ec8));
+    __asm {
+        pushad
+        mov eax, w
+        mov edx, 0x7d6840 // can be hit again
+        call edx
+        mov eax, hud
+        mov edx, 0x821990
+        call edx
+        popad
+    }
+    api->log("[ChaosMode] zombies: worm %d of team %d is back at %.0f %.0f", index_of(w), team_of(w), spot.x, spot.y);
 }
 
 // Logs every state change of a mine in the first 20 seconds of a minefield.
@@ -387,10 +519,9 @@ static void robin_hood() {
     }
     if (!rich || health(rich) == health(poor)) return;
     int give = health(rich) > 20 ? 20 : health(rich) - 1;
-    auto set = [](BYTE* w, int hp) { ((void(__fastcall*)(BYTE*, void*, int))0x7d4a10)(w, nullptr, hp); };
     int r = health(rich) - give, p = health(poor) + give;
-    set(rich, r);
-    set(poor, p);
+    set_health(rich, r);
+    set_health(poor, p);
 }
 
 // ---- effects that change the match state ----------------------------------------------
@@ -412,7 +543,7 @@ static void restore_weapons() {
             if (!flags(id)) continue;
             int d = s_delay[t][id];
             set_delay(t, id, d == 0 || d == 0xff ? d : d - 1);
-            bool gift = s_rounds.effect == ForcedWeapon ? id == s_weapon : flags(id) == 1 && !s_ammo[t][id];
+            bool gift = s_live & bit(ForcedWeapon) ? id == s_weapon : flags(id) == 1 && !s_ammo[t][id];
             if (gift && get_ammo(t, id) > s_ammo[t][id]) set_ammo(t, id, s_ammo[t][id]);
         }
 }
@@ -424,11 +555,15 @@ static void lock_other_weapons() {
             if (flags(id) == 1 || id == kLightningStrike) set_delay(t, id, id == s_weapon ? 0 : 9);
 }
 
-static void force_weapon() {
+static void random_weapon() {
     int pool[kWeapons], n = 0;
     for (int id = 1; id < kWeapons; id++)
         if (flags(id) == 1 && usable_here(id)) pool[n++] = id;
     s_weapon = pool[Rounds::draw(n, rnd)];
+}
+
+static void force_weapon() {
+    random_weapon();
     save_weapons();
     for (int t = 0; t < team_count(); t++) give_one(t, s_weapon);
 }
@@ -499,24 +634,34 @@ static void drop(const int* types, int kinds, int count) {
     for (int i = 0; i < count; i++) ((Spawn_t)0x938390)(at<void*>(0xf33c10), &types[i % kinds], 1);
 }
 
-static void end_effect() {
-    switch (s_rounds.effect) {
+static void end_effect(int e) {
+    switch (e) {
     case LowGravity: *s_gravity_at = s_gravity; s_gravity_at = nullptr; break;
-    case ForcedWeapon: case OpenArsenal: restore_weapons(); break;
+    case ForcedWeapon: case OpenArsenal: case WeaponRoulette: restore_weapons(); break;
     case BigWorms: set_big(false); break;
     case MoonBoots: case IceRink: scale_moves(false); break;
     case VolatileWorms: strcpy_s(s_death_story, kDeathBlast); break;
+    case SuddenScare: // health above 1 was picked up meanwhile
+        for (int i = 0; i < worm_count() && i < 16; i++)
+            if (s_scared >> i & 1 && alive(worm(i))) set_health(worm(i), s_real_hp[i] + health(worm(i)) - 1);
+        s_scared = 0;
+        break;
     }
 }
 
-static void begin_effect() {
+static int weakest_team() { // the last one in turn order if two are equal
+    int hp[4] = {}, weakest = -1;
+    for (int i = 0; i < worm_count(); i++) if (alive(worm(i)) && team_of(worm(i)) < 4) hp[team_of(worm(i))] += health(worm(i));
+    for (int t = 0; t < 4; t++) if (hp[t] && (weakest < 0 || hp[t] <= hp[weakest])) weakest = t;
+    return weakest;
+}
+
+static void begin_effect(int e) {
     static const int kCrates[] = {0, 1, 2}, kBarrel[] = {5}; // health, weapon, utility
-    s_marked = nullptr;
-    s_swapped = 0;
-    switch (s_rounds.effect) {
+    switch (e) {
     case LowGravity: s_gravity_at = &gravity(); s_gravity = *s_gravity_at; *s_gravity_at *= .35f; break;
     case ForcedWeapon: force_weapon(); break;
-    case OpenArsenal: open_arsenal(); break;
+    case OpenArsenal: case WeaponRoulette: open_arsenal(); break;
     case BigWorms: set_big(true); break;
     case CrateRain: drop(kCrates, 3, 9); break;
     case BarrelParty: drop(kBarrel, 1, 10); break;
@@ -530,23 +675,250 @@ static void begin_effect() {
     case Bounty: s_marked = random_worm(nullptr); break;
     case VolatileWorms: strcpy_s(s_death_story, kHolyBlast); break;
     case Tornado: s_wind = rnd() < .5f ? -3.f : 3.f; break; // the game's own maximum is 1
+    case HealingZone: s_zoned = random_spot(s_zone); break;
+    case Zombies: raise_dead(); break;
+    case SuddenScare:
+        for (int i = 0; i < worm_count() && i < 16; i++)
+            if (alive(worm(i))) { s_real_hp[i] = health(worm(i)); s_scared |= 1u << i; set_health(worm(i), 1); }
+        break;
+    }
+}
+static void for_each(Effects effects, void (*fn)(int)) {
+    for (int e = 0; e < kEffects; e++) if (effects & bit(e)) fn(e);
+}
+
+// ---- what players press: recall, votes ------------------------------------------------------
+// The player on turn sends it as a weapon choice with an unused id (0x48..0xff): the game's own message for a player's
+// input, which every PC, also the sender, carries out in the same tick. Votes first reach that PC as Steam lobby data.
+constexpr int kRecallCode = 0x48, kPickCode = 0x49; // + choice + 3 * (target team + 1)
+static int s_want;                                  // to be sent, 0 = nothing
+static struct { int code; unsigned when; } s_sent;  // waits for its time on this PC
+static int s_command;                               // carried out in the next tick
+static char s_ballot[80];                           // my vote, "" = none
+
+static bool online() { return at<void*>(0x19db2dc) != nullptr; }
+static bool controls_turn() { // is the player on turn at this PC?
+    BYTE* gamer = at<BYTE*>(0x19db2f8);
+    return !online() || (gamer && at<int>(gamer, 0x30));
+}
+static bool plays_here(int team) {
+    if (!online()) return true;
+    for (int i = 0; i < 7; i++) {
+        BYTE* player = &at<BYTE>(0x19710b0 + i * 0x50);
+        BYTE* gamer = at<BYTE*>(player, 0x24);
+        if (at<int>(player, 0x14) == team && gamer) return at<int>(gamer, 0x30) != 0;
+    }
+    return false;
+}
+
+static bool __cdecl on_poll(int* id, bool got) {
+    if (!s_active || simulating()) return got;
+    if (got && *id > 0x47) { s_command = *id; got = false; } // from the player on turn
+    if (s_sent.code && now() >= s_sent.when) { s_command = s_sent.code; s_sent.code = 0; }
+    if (s_want && !s_sent.code) {
+        if (controls_turn()) {
+            int code = s_want;
+            s_sent = {code, now() + 33}; // the game stamps its own message like this
+            __asm {
+                pushad
+                push 1
+                mov esi, code
+                mov eax, 0x7b69c0
+                call eax
+                add esp, 4
+                popad
+            }
+        }
+        s_want = 0;
+    }
+    return got;
+}
+static void* o_poll;
+static __declspec(naked) void h_poll() { // edi = int* id, returns al
+    __asm {
+        call o_poll
+        movzx eax, al
+        push eax
+        push edi
+        call on_poll
+        add esp, 8
+        ret
     }
 }
 
+static void press_recall(void*) { if (is(Recall) && !s_want && controls_turn()) s_want = kRecallCode; }
+
+static int s_my_choice = -1, s_my_target = -1;
+static bool choosing() { // may the player here pick something now?
+    if (!s_active || !s_rounds.count) return false;
+    return s_rounds.effect == Vote ? !online() || !controls_turn() : s_rounds.effect == Jinx && plays_here(s_chooser);
+}
+static void publish_ballot() {
+    if (s_my_choice < 0) return;
+    const int* o = s_rounds.options; // round and options tell an old vote from a new one
+    snprintf(s_ballot, sizeof s_ballot, "%d %d %d %d %d %d", s_rounds.number, o[0], o[1], o[2], s_my_choice, s_my_target);
+    api->publish("chaos_vote", s_ballot);
+}
+static void press_vote(void* which) {
+    int i = (int)(intptr_t)which;
+    if (!choosing() || i >= s_rounds.count) return;
+    s_my_choice = i;
+    publish_ballot();
+}
+static void press_target(void*) {
+    if (!choosing() || s_rounds.effect != Jinx) return;
+    unsigned teams = living_teams();
+    for (int i = 0; i < 4; i++) if (teams >> (s_my_target = (s_my_target + 1) & 3) & 1) break;
+    publish_ballot();
+}
+
+// The PC of the player on turn counts the votes and sends the result whenever it changes.
+static void count_votes() {
+    if (!s_active || !s_rounds.count || s_want || s_sent.code || !controls_turn()) return;
+    int votes[3] = {}, target = -1;
+    auto count = [&](const char* text) { // from other players
+        int v[6];
+        if (sscanf_s(text, "%d %d %d %d %d %d", v, v + 1, v + 2, v + 3, v + 4, v + 5) != 6) return;
+        const int* o = s_rounds.options;
+        if (v[0] != s_rounds.number || v[1] != o[0] || v[2] != o[1] || v[3] != o[2]) return;
+        if (v[4] < 0 || v[4] >= s_rounds.count || v[5] < -1 || v[5] > 3) return;
+        votes[v[4]]++;
+        target = v[5];
+    };
+    count(s_ballot);
+    for (int i = 0; const char* text = api->player_value("chaos_vote", i); i++) count(text);
+    int best = s_rounds.choice; // a tie changes nothing
+    for (int i = 0; i < 3; i++) if (votes[i] > (best < 0 ? 0 : votes[best])) best = i;
+    if (s_rounds.effect != Jinx) target = -1;
+    if (best >= 0 && votes[best] && (best != s_rounds.choice || target != s_rounds.choice_target)) s_want = kPickCode + best + 3 * (target + 1);
+}
+
+static void read_team_names() {
+    for (int t = 0; t < team_count(); t++) {
+        const char *name = nullptr, **result = &name;
+        __asm {
+            pushad
+            mov ecx, t
+            push result
+            mov eax, 0x9a6b10
+            call eax
+            add esp, 4
+            popad
+        }
+        if (name && *name) strncpy_s(s_team[t], name, _TRUNCATE); else snprintf(s_team[t], sizeof s_team[t], "team %d", t + 1);
+    }
+}
+static const char* team_name(int t) { return t >= 0 && t < 4 ? s_team[t] : "random"; }
+
 static void update_label(bool match) {
-    char text[300] = "Chaos Mode";
-    int n = 10, shown = s_rounds.hidden ? Mystery : s_rounds.effect;
+    static char text[900];
+    int n = snprintf(text, sizeof text, "Chaos Mode");
+    auto add = [&n](const char* fmt, auto... args) {
+        n += snprintf(text + n, sizeof text - n, fmt, args...);
+        if (n > (int)sizeof text - 1) n = sizeof text - 1;
+    };
+    const int shown = s_rounds.effect;
     if (s_started && shown != None) {
-        const char* name = shown == Mystery ? "???" : kText[shown].name;
-        n += shown == ForcedWeapon ? snprintf(text + n, sizeof text - n, "\n%s: %s", name, weapon_name(s_weapon))
-                                   : snprintf(text + n, sizeof text - n, "\n%s", name);
-        if (s_set.explain) n += snprintf(text + n, sizeof text - n, " - %s", kText[shown].what);
+        add("\n%s", shown == Mystery ? "???" : kText[shown].name);
+        if (shown == ForcedWeapon) add(": %s", weapon_name(s_weapon));
+        if (shown == Recall) add(" [%s]", api->hotkey_name("ChaosMode", "recall"));
+        if (s_set.explain) add(" - %s", kText[shown].what);
+        if (shown == DoubleTrouble)
+            for (int e = 0; e < kEffects; e++) {
+                if (!(s_rounds.on & bit(e))) continue;
+                add("\n%s", kText[e].name);
+                if (e == ForcedWeapon) add(": %s", weapon_name(s_weapon));
+                if (e == Recall) add(" [%s]", api->hotkey_name("ChaosMode", "recall"));
+                if (s_set.explain) add(" - %s", kText[e].what);
+            }
+        if (s_rounds.target >= 0) add("\nOnly for %s", team_name(s_rounds.target));
+        if (s_rounds.count) {
+            static const char* const kKeys[] = {"vote1", "vote2", "vote3"};
+            if (shown == Jinx) add("\n%s decides", team_name(s_chooser));
+            for (int i = 0; i < s_rounds.count; i++) {
+                add("\n");
+                if (choosing()) add("[%s] ", api->hotkey_name("ChaosMode", kKeys[i]));
+                add("%s%s", kText[s_rounds.options[i]].name, i == s_rounds.choice ? " <" : "");
+            }
+            if (choosing() && shown == Jinx) add("\n[%s] for: %s", api->hotkey_name("ChaosMode", "vote_target"), team_name(s_my_target));
+            if (choosing() && s_my_choice >= 0) add("\nYour vote: %s", kText[s_rounds.options[s_my_choice]].name);
+        }
     }
     if (alive(s_bomb)) {
         int left = s_bomb_end - s_rounds.number;
-        snprintf(text + n, sizeof text - n, "\nThe bomb explodes in %d round%s", left, left == 1 ? "" : "s");
+        add("\nThe bomb explodes in %d round%s", left, left == 1 ? "" : "s");
     }
     api->set_label("ChaosMode", text, match ? .68f : .98f); // in a match the timer and the wind are below it
+}
+
+// ---- turn start and end -----------------------------------------------------------------------
+static float nearest_mate(BYTE* me, Vec* towards) {
+    float best = 1e9f;
+    for (int i = 0; i < worm_count(); i++) {
+        BYTE* w = worm(i);
+        if (w == me || !alive(w) || team_of(w) != team_of(me)) continue;
+        Vec d = {pos(w).x - pos(me).x, pos(w).y - pos(me).y};
+        float far_ = sqrtf(d.x * d.x + d.y * d.y);
+        if (far_ < best) { best = far_; if (towards) *towards = {d.x / far_, d.y / far_}; }
+    }
+    return best;
+}
+
+// What the game does for the Worm Select utility, plus the held weapon.
+static void take_over_enemy(BYTE* me) {
+    BYTE* pool[16]; int n = 0;
+    for (int i = 0; i < worm_count() && i < 16; i++) if (alive(worm(i)) && team_of(worm(i)) != team_of(me)) pool[n++] = worm(i);
+    if (!n) return;
+    BYTE *other = pool[Rounds::draw(n, rnd)], *worms = at<BYTE*>(0x195081c);
+    at<int>(turn_stats(), 0x3c) = index_of(other);
+    __asm {
+        pushad
+        mov eax, worms
+        mov edx, 0x7d3330
+        call edx
+        popad
+    }
+    at<BYTE>(other, 0x1a0) |= 6;
+    int id = at<int>(other, 0x1c4);
+    ((void(__stdcall*)(void*, int))0x7da080)(other, id > 0 && id < kWeapons && flags(id) ? id : 1);
+    api->log("[ChaosMode] body swap: worm %d plays worm %d", index_of(me), index_of(other));
+}
+
+static float lava_level() { // the lowest third of the map, counted from the water
+    float water = at<float>(turn_stats(), 0x50), top = at<float>(at<BYTE*>(0x1950854), 0x10e4);
+    if (water < 0) water = 0;
+    return water + (top - water) / 3;
+}
+
+// The worm on turn can't act any more. The game now waits until nothing moves, then takes the recorded damage off.
+static void turn_end() {
+    BYTE *me = active_worm(), *top = highest_worm();
+    auto hurt = [](BYTE* w, int damage) { ((void(__fastcall*)(BYTE*, void*, int, int))0x7de3a0)(w, nullptr, damage, 0); };
+    if (is(Lava))
+        for (int i = 0; i < worm_count(); i++) if (alive(worm(i)) && feet(worm(i)) < lava_level()) hurt(worm(i), 10);
+    if (is(HealingZone) && s_zoned && alive(me)) {
+        float dx = pos(me).x - s_zone.x, dy = pos(me).y - s_zone.y;
+        if (dx * dx + dy * dy < 30 * 30) hurt(me, -30);
+    }
+    if (is(KingOfHill) && top) hurt(top, -15);
+    if (is(LightningStorm) && top) explode(top, kGrenadeBlast); // now, so the game waits for it
+    if (is(Meteors)) {
+        BYTE* land = at<BYTE*>(0x1950854);
+        int n = 0;
+        for (int i = 0; i < 4; i++) {
+            float x = rnd() * at<float>(land, 0x10e0), side = (rnd() - .5f) * 80; // from above the map, like Armageddon's
+            if (BYTE* m = spawn(20, 14, {x, at<float>(land, 0x10e4) + 100 + 40 * i})) { set_speed(m, side, -200); n++; }
+        }
+        api->log("[ChaosMode] %d meteors", n);
+    }
+}
+typedef void(__stdcall* TurnEnd_t)(void* turn_logic);
+static TurnEnd_t o_turn_end;
+static void __stdcall h_turn_end(void* turn_logic) {
+    o_turn_end(turn_logic);
+    if (!s_active || s_turn_over || simulating()) return;
+    s_turn_over = true;
+    turn_end();
 }
 
 // Runs at the start of every turn, after the game has picked the wind and before the team gets control.
@@ -557,34 +929,50 @@ static void __cdecl on_turn() {
         s_set = read_settings(v ? v : my_settings()); // null = not in a lobby
         s_active = s_ready && s_set.on;
         s_rounds = Rounds();
+        if (s_active) read_team_names();
         api->log("[ChaosMode] match started, chaos %s, new effect every %s, effects %llx", s_active ? "on" : "off",
                  s_set.every_turn ? "turn" : "round", s_set.effects);
     }
     if (!s_active) return;
     BYTE* ts = turn_stats();
+    if (is(Pacifist) && !s_dealt && alive(s_turn_worm)) set_health(s_turn_worm, health(s_turn_worm) + 30);
     if (alive(s_home)) teleport(s_home, s_home_pos.x, s_home_pos.y);
     s_home = s_flying = nullptr; // the game has just picked new wind
     memset(s_rubber, 0, sizeof s_rubber);
     unsigned team = at<unsigned>(ts, 0x38);
     Rounds next = s_rounds;
-    bool fresh = next.turn(team, rnd, s_set.effects & ~(alive(s_bomb) ? bit(HotPotato) : 0), s_set.every_turn != 0); // one bomb at a time
+    bool fresh = next.turn(team, rnd, s_set.effects & ~(alive(s_bomb) ? bit(HotPotato) : 0), s_set.every_turn != 0, living_teams()); // one bomb at a time
 #ifdef CHAOS_TEST // test build: a new effect every turn, all of them in order, starting at CHAOS_TEST
     static int test = CHAOS_TEST;
-    fresh = true;
-    { next.effect = test++ % Mystery; next.hidden = false; }
+    if (s_rounds.effect != Vote && s_rounds.effect != Jinx) { // their choice comes first
+        fresh = true;
+        next.target = -1;
+        next.start(bit(test++ % kEffects), 0, rnd);
+    }
 #endif
     if (s_bomb && next.number >= s_bomb_end) { s_explode = s_bomb; s_bomb = nullptr; }
-    if (fresh) {
-        end_effect();
+    if (fresh || s_rounds.target >= 0) { // a jinx starts and ends with its victim's turn
+        for_each(s_live, end_effect);
         s_rounds = next;
-        begin_effect();
-        api->log("[ChaosMode] round %d: %s%s %s", s_rounds.number, s_rounds.effect == None ? "no effect" : kText[s_rounds.effect].name, s_rounds.hidden ? " (mystery)" : "",
-                 s_rounds.effect == ForcedWeapon ? weapon_name(s_weapon) : "");
-    } else {
-        s_rounds = next;
+        s_live = next.target < 0 || next.target == (int)team ? next.on : 0;
+        s_marked = nullptr;
+        s_swapped = 0;
+        s_zoned = false;
+        for_each(s_live, begin_effect);
     }
+    if (fresh) {
+        s_ballot[0] = 0;
+        s_my_choice = -1;
+        s_chooser = weakest_team();
+        for (s_my_target = 0; s_my_target < 3; s_my_target++) // suggest an opponent
+            if (s_my_target != s_chooser && (living_teams() >> s_my_target & 1)) break;
+        api->log("[ChaosMode] round %d: %s %s, effects %llx, target %d", s_rounds.number, s_rounds.effect == None ? "no effect" : kText[s_rounds.effect].name,
+                 is(ForcedWeapon) ? weapon_name(s_weapon) : "", s_rounds.on, s_rounds.target);
+    }
+    s_rounds = next;
     float& wind = at<float>(ts, 0x48);
     BYTE* me = active_worm();
+    if (is(BodySwap) && alive(me)) { take_over_enemy(me); me = active_worm(); }
     if (is(Tornado)) wind = s_wind;
     if (is(Boomerang)) wind = wind < 0 ? -1.f : 1.f; // weak wind would hide the effect
     if (is(RisingTide)) raise_water(12);
@@ -594,8 +982,7 @@ static void __cdecl on_turn() {
         BYTE* other = random_worm(me, s_swapped);
         if (!other) { s_swapped = 0; other = random_worm(me); }
         if (other) {
-            int mine = -1, theirs = -1;
-            for (int i = 0; i < worm_count() && i < 16; i++) { if (worm(i) == me) mine = i; if (worm(i) == other) theirs = i; }
+            int mine = index_of(me), theirs = index_of(other);
             if (mine >= 0) s_swapped |= 1u << mine | 1u << theirs;
             api->log("[ChaosMode] swap: worm %d at %.0f %.0f with worm %d at %.0f %.0f", mine, pos(me).x, pos(me).y, theirs, pos(other).x, pos(other).y);
             Vec a = {pos(me).x, feet(me)}, b = {pos(other).x, feet(other)};
@@ -604,7 +991,8 @@ static void __cdecl on_turn() {
         }
     }
     if (is(Homesick) && alive(me)) { s_home = me; s_home_pos = {pos(me).x, feet(me)}; }
-    if (is(ForcedWeapon)) {
+    if (is(WeaponRoulette)) random_weapon();
+    if (is(ForcedWeapon) || is(WeaponRoulette)) {
         lock_other_weapons();
         unsigned i = at<unsigned>(ts, 0x3c);
         if (i < (unsigned)worm_count()) ((void(__stdcall*)(void*, int))0x7da080)(worm(i), s_weapon); // Worm::SetEquip
@@ -613,6 +1001,16 @@ static void __cdecl on_turn() {
     s_glued = is(GluedBoots);
     s_solid = is(SolidGround);
     s_blast_distance = is(SuperExplosions) ? 1 / kBlast : 1;
+    s_turn_worm = me;
+    s_turn_over = s_dealt = s_swapped_hp = s_crate_due = s_crate_given = false;
+    s_turn_shots = s_launched;
+    s_turn_ticks = s_past_n = s_pull = s_last_state = 0;
+    s_recoil = {};
+    s_portal = 0;
+    s_swap_hp = nullptr;
+    memset(s_magnet, 0, sizeof s_magnet);
+    s_tether = alive(me) ? nearest_mate(me, nullptr) + 20 : 0; // a worm that starts far away may stay there
+    if (s_tether < 120) s_tether = 120;
 #ifdef CHAOS_TEST
     api->log("[Chaos] team %u worm %u wind %.2f gravity %.3f", team, at<unsigned>(ts, 0x3c), at<float>(ts, 0x48), gravity());
     for (int i = 0; i < worm_count(); i++) {
@@ -668,6 +1066,7 @@ static int __fastcall h_story_get(void* reader, void* edx, const char* name, flo
         if (from == 0x8c2b0e && is(SolidGround)) *out = 0; // the game cuts twice, the second cut has no hook but skips radius 0
         if (from == 0x8c2b0e && is(SwissCheese)) *out *= 2;
         if (is(SuperExplosions)) *out *= kBlast;
+        *out *= s_scale;
         break;
     case 0x7d91c3: case 0x7d91d9: // Push-Delta-x, -y on a worm
         if (is(Pinball)) *out *= 3;
@@ -716,6 +1115,16 @@ static __declspec(naked) void h_blast_distance() {
 typedef void(__fastcall* TakeDamage_t)(BYTE* w, void* edx, int damage, int shock);
 static TakeDamage_t o_take_damage;
 static void __fastcall h_take_damage(BYTE* w, void* edx, int damage, int shock) {
+    const unsigned from = (unsigned)(uintptr_t)_ReturnAddress();
+    const bool hit = damage > 0 && (from == 0x7e0420 || from == 0x7e043a || from == 0x7e05b7 || from == 0x7e0804); // blast, fire, bullet; not a fall
+    BYTE* on_turn_ = active_worm();
+    if (is(PortalShot) && hit && index_of(w) >= 0) { s_portal |= 1u << index_of(w); return; }
+    const bool weather = s_turn_over && (is(LightningStorm) || is(Meteors));
+    if (s_active && hit && !weather && on_turn_ && w != on_turn_) {
+        s_dealt = true;
+        if (team_of(w) == team_of(on_turn_)) s_crate_due = true;
+        else if (!s_swapped_hp) { s_swapped_hp = true; s_swap_hp = w; }
+    }
     if (is(SharedPain) && damage > 0) {
         BYTE* mates[16]; int n = 0;
         for (int i = 0; i < worm_count() && n < 16; i++)
@@ -740,6 +1149,11 @@ static ApplyDamage_t o_apply_damage;
 static void __fastcall h_apply_damage(BYTE* w) {
     int hp = health(w);
     if (at<unsigned>(w, 0) != 0xdf5e14) return o_apply_damage(w); // vtable of Worm
+    const int i = is(SuddenScare) ? index_of(w) : -1;
+    if (i >= 0 && s_scared >> i & 1 && hp > 0) { // it only dies once the real health is gone
+        s_real_hp[i] -= at<int>(w, 0x40) + at<int>(w, 0x44);
+        if (s_real_hp[i] > 0) at<int>(w, 0x40) = at<int>(w, 0x44) = 0;
+    }
     if (is(Invincible) && hp > 0 && at<int>(w, 0x40) + at<int>(w, 0x44) >= hp) {
         at<int>(w, 0x40) = hp - 1;
         at<int>(w, 0x44) = 0;
@@ -750,20 +1164,40 @@ static void __fastcall h_apply_damage(BYTE* w) {
     o_apply_damage(w);
 }
 
-// ---- effects on shots -----------------------------------------------------------------------
-static bool simulating() { return at<BYTE>(0x1950810) != 0; } // the game's trajectory previews and replays
+// ExplosionMan::Explode, every explosion in the game.
+typedef void(__stdcall* Explode_t)(void* man, Vec* where, int story, const char* effect, int, int);
+static Explode_t o_explode;
+static void __stdcall h_explode(void* man, Vec* where, int story, const char* effect, int a, int b) {
+    if (!s_active || simulating()) return o_explode(man, where, story, effect, a, b);
+    bool small_ = false;
+    for (auto& p : s_small) { // the payload still sits where it blows up
+        if (!p || at<WORD>(p, 0x2c) == 0xffff) continue;
+        float dx = pos(p).x - where->x, dy = pos(p).y - where->y;
+        if (dx * dx + dy * dy < 4) { small_ = true; p = nullptr; break; }
+    }
+    const float distance = s_blast_distance;
+    if (small_) { s_scale = .5f; s_blast_distance *= 2; }
+    if (is(Cluster) && !small_ && s_cluster_n < 6) s_cluster[s_cluster_n++] = *where;
+    o_explode(man, where, story, effect, a, b);
+    s_scale = 1;
+    s_blast_distance = distance;
+}
 
+// ---- effects on shots -----------------------------------------------------------------------
 // Every gadget launches its payload here. Drop +0x30 = speed.
 typedef void(__stdcall* Shoot_t)(void* payloads, BYTE* drop);
 static Shoot_t o_shoot;
 static void __stdcall h_shoot(void* payloads, BYTE* drop) {
     // 0x93d38c = the fragments of a cluster weapon: they are not shots
-    if (!s_active || simulating() || (unsigned)(uintptr_t)_ReturnAddress() == 0x93d38c) return o_shoot(payloads, drop);
+    if (!s_active || simulating() || s_spawning || (unsigned)(uintptr_t)_ReturnAddress() == 0x93d38c) return o_shoot(payloads, drop);
     Vec& v = at<Vec>(drop, 0x30);
     const Vec aimed = v;
     if (is(Butterfingers) && rnd() < .2f) { v.x *= .06f; v.y *= .06f; }
     if (is(Boomerang) && !s_flying) at<float>(turn_stats(), 0x48) *= -1;
     int before = s_launched;
+    float force = sqrtf(aimed.x * aimed.x + aimed.y * aimed.y);
+    if (is(Recoil) && force > 10) s_recoil = {-aimed.x / force * 110, -aimed.y / force * 110};
+    s_shooting = true;
     o_shoot(payloads, drop);
     BYTE& steered = at<BYTE>(drop, 0x62); // the player controls the last shot with this set: keep it the real one
     const BYTE was = steered;
@@ -774,6 +1208,7 @@ static void __stdcall h_shoot(void* payloads, BYTE* drop) {
             v = {aimed.x - aimed.y * .15f * side, aimed.y + aimed.x * .15f * side};
             o_shoot(payloads, drop);
         }
+    s_shooting = false;
     v = aimed;
     steered = was;
     if (is(DoubleTap) || is(ShotgunWedding)) {
@@ -794,6 +1229,7 @@ static void __stdcall h_make_pool(void* payloads, int type, unsigned count, int 
     static bool logged;
     if (!logged) api->log("[ChaosMode] payload pools enlarged");
     logged = true;
+    if (type == 21) count = 20; // air strike missiles: the bomblets of Cluster
     o_make_pool(payloads, type, count == 1 && (recycle & 1) ? 3 : count, recycle, name);
 }
 
@@ -803,7 +1239,9 @@ static Launch_t o_launch, o_launch_grenade;
 static void __fastcall h_launch(BYTE* p, void* edx, BYTE* drop) {
     o_launch(p, edx, drop);
     if (!simulating()) s_launched++;
+    if (s_spawning) { s_spawned = p; return; }
     if (!s_active || simulating()) return;
+    if (is(Magnet) && s_shooting) for (auto& m : s_magnet) if (!m) { m = p; break; }
     if (is(Boomerang) && !s_flying) s_flying = p;
     if (is(RubberAmmo) && (at<BYTE>(p, 0x5c) & 8))
         for (auto& r : s_rubber)
@@ -816,7 +1254,7 @@ static void __fastcall h_launch_grenade(BYTE* p, void* edx, BYTE* drop) {
     if (is(ShortFuse) && fuse > 1000) at<int>(drop, 0x50) = 1000;
     o_launch_grenade(p, edx, drop);
     at<int>(drop, 0x50) = fuse;
-    if (is(Sticky)) at<BYTE>(p, 0x5c) |= 0x10;
+    if (is(Sticky) && !s_spawning) at<BYTE>(p, 0x5c) |= 0x10;
 }
 
 // Payload hits something. Contact +8 = surface normal.
@@ -857,6 +1295,106 @@ static void bounce(BYTE* w, Vec v) {
     set_speed(w, v.x, v.y);
 }
 
+static bool in_play(BYTE* p) { return at<BYTE>(p, 0x5c) & 1; }
+
+// Turns the shot a little towards the nearest worm of another team, at the same speed. Only sqrtf: it gives the same result on every CPU.
+static void attract(BYTE* p) {
+    Vec v = speed(p), to = {};
+    float fast = sqrtf(v.x * v.x + v.y * v.y), best = 250;
+    if (fast < 20) return;
+    BYTE* me = s_turn_worm;
+    for (int i = 0; i < worm_count(); i++) {
+        BYTE* w = worm(i);
+        if (!alive(w) || !me || team_of(w) == team_of(me)) continue;
+        Vec d = {pos(w).x - pos(p).x, pos(w).y - pos(p).y};
+        float far_ = sqrtf(d.x * d.x + d.y * d.y);
+        if (far_ > 1 && far_ < best) { best = far_; to = {d.x / far_, d.y / far_}; }
+    }
+    if (best >= 250) return;
+    v = {v.x + to.x * fast * .08f, v.y + to.y * fast * .08f};
+    float len = sqrtf(v.x * v.x + v.y * v.y);
+    if (len > 1) set_speed(p, v.x * fast / len, v.y * fast / len);
+}
+
+static void run_command(int code) {
+    BYTE* me = active_worm();
+    if (code == kRecallCode) {
+        if (!is(Recall) || s_turn_over || !alive(me) || !moves_itself(me) || s_past_n < kRecallTicks) return;
+        Vec back = s_past[s_past_n % kRecallTicks]; // the oldest one
+        teleport(me, back.x, back.y);
+        s_past_n = 0; // the next jump back needs 5 new seconds
+        return;
+    }
+    int choice = (code - kPickCode) % 3, target = (code - kPickCode) / 3 - 1;
+    if (code < kPickCode || target > 3 || choice >= s_rounds.count) return;
+    s_rounds.choice = choice;
+    s_rounds.choice_target = target;
+}
+
+// The new effects' part of a tick.
+static void turn_tick() {
+    BYTE* me = active_worm();
+    if (int code = s_command) { s_command = 0; run_command(code); }
+    s_turn_ticks++;
+    // What explosions and hits left to do
+    for (int i = 0; i < s_cluster_n; i++)
+        for (int k = -1; k <= 1; k++)
+            if (BYTE* p = spawn(30, 21, {s_cluster[i].x + 3 * k, s_cluster[i].y + 6})) { remember_small(p); set_speed(p, 40 * k + (rnd() - .5f) * 30, 80 + rnd() * 30); }
+    s_cluster_n = 0;
+    for (auto& p : s_small) if (p && !in_play(p)) p = nullptr;
+    for (int i = 0; i < worm_count() && i < 16; i++) {
+        Vec spot;
+        if (!(s_portal >> i & 1) || !alive(worm(i)) || !random_spot(spot)) continue;
+        teleport(worm(i), spot.x, spot.y);
+    }
+    s_portal = 0;
+    if (is(HealthSwap) && alive(s_swap_hp) && alive(me)) {
+        int mine = health(me), theirs = health(s_swap_hp);
+        set_health(me, theirs);
+        set_health(s_swap_hp, mine);
+    }
+    s_swap_hp = nullptr;
+    if (is(FriendlyFire) && s_crate_due && !s_crate_given) {
+        s_crate_given = true;
+        int type = Rounds::draw(3, rnd);
+        drop(&type, 1, 1);
+    }
+    for (auto& m : s_magnet) if (m) { if (in_play(m)) attract(m); else m = nullptr; }
+    // The worm on turn
+    if (!alive(me) || me != s_turn_worm) return;
+    const int state = at<int>(me, 0x1a8);
+    if (s_recoil.x || s_recoil.y) {
+        if (on_foot(me)) bounce(me, s_recoil);
+        s_recoil = {};
+    }
+    if (s_turn_over) return;
+    if (is(WeaponRoulette) && s_turn_ticks % 90 == 0 && on_foot(me) && s_launched == s_turn_shots
+        && !at<BYTE>(turn_stats(), 0x5b) && !at<BYTE>(turn_stats(), 0x58)) { // not fired, not busy with a weapon
+        random_weapon();
+        lock_other_weapons();
+        at<int>(me, 0x18c) = s_weapon; // the same request as a click in the weapon panel
+        at<BYTE>(me, 0x188) = 1;
+    }
+    if (is(Recall) && moves_itself(me)) s_past[s_past_n++ % kRecallTicks] = {pos(me).x, feet(me)};
+    if (is(ExplosiveSteps) && state == 8 && s_last_state != 8)
+        if (BYTE* m = spawn(25, 19, {pos(me).x, feet(me) + 2})) {
+            at<int>(m, 0x100) = 2; // fuse burning
+            at<unsigned>(m, 0x104) = now() + 3000;
+            at<BYTE>(m, 0x114) &= ~1; // no dud
+            remember_small(m);
+        }
+    s_last_state = state;
+    if (s_pull) s_pull--;
+    Vec home;
+    if (is(Tethered) && !s_pull && (moves_itself(me) || state == 0x1000)) {
+        float far_ = nearest_mate(me, &home);
+        if (far_ > s_tether && far_ < 1e8f) {
+            s_pull = 10;
+            if (on_foot(me)) bounce(me, {home.x * 90, home.y * 90 + 50}); else set_speed(me, home.x * 90, home.y * 90 + 20);
+        }
+    }
+}
+
 // ---- every logic tick -------------------------------------------------------------------------
 typedef void(__stdcall* Tick_t)(void* worms, int key);
 static Tick_t o_tick;
@@ -886,6 +1424,7 @@ static void __stdcall h_tick(void* worms, int key) {
         if (up.y > 0) bounce(w, up);
         s_last_speed[i] = speed(w);
     }
+    turn_tick();
     watch_mines();
 }
 
@@ -974,20 +1513,31 @@ static Vec to_screen(float x, float y) {
     return {hud[0], hud[1]};
 }
 
-static void mark(const char* key, BYTE* w, const char* text) {
-    if (!w) return api->set_marker(key, 0, 0, "");
-    Vec c = to_screen(pos(w).x, pos(w).y + half_box(w).y * 5);
+static void mark_at(const char* key, float x, float y, const char* text) {
+    Vec c = to_screen(x, y);
     api->set_marker(key, c.x, c.y, text);
+}
+static void mark(const char* key, BYTE* w, const char* text) {
+    if (w) mark_at(key, pos(w).x, pos(w).y + half_box(w).y * 5, text); else api->set_marker(key, 0, 0, "");
 }
 
 static void draw_extras(bool match) {
     static bool drawn;
     BYTE* me = match && is(FogOfWar) ? active_worm() : nullptr;
-    BYTE* target = match && is(Bounty) && !s_rounds.hidden && alive(s_marked) ? s_marked : nullptr;
+    const bool open = match && s_rounds.effect != Mystery;
+    BYTE* target = open && is(Bounty) && alive(s_marked) ? s_marked : nullptr;
+    BYTE* top = open && (is(KingOfHill) || is(LightningStorm)) ? highest_worm() : nullptr;
+    BYTE* lava = open && is(Lava) ? active_worm() : nullptr;
+    const bool zone = open && is(HealingZone) && s_zoned;
+    if (!alive(lava)) lava = nullptr;
     BYTE* bomb = match && alive(s_bomb) ? s_bomb : nullptr;
     if (!alive(me)) me = nullptr;
-    if (!me && !target && !bomb && !drawn) return;
-    drawn = me || target || bomb;
+    const bool any = me || target || bomb || top || lava || zone;
+    if (!any && !drawn) return;
+    drawn = any;
+    mark("ChaosMode.top", top, is(KingOfHill) ? is(LightningStorm) ? "KING, LIGHTNING" : "KING" : "LIGHTNING");
+    if (zone) mark_at("ChaosMode.zone", s_zone.x, s_zone.y + 20, "HEALING ZONE"); else mark("ChaosMode.zone", nullptr, "");
+    if (lava) mark_at("ChaosMode.lava", pos(lava).x, lava_level(), "------ LAVA BELOW THIS LINE ------"); else mark("ChaosMode.lava", nullptr, "");
     mark("ChaosMode.bounty", target, "BOUNTY");
     mark("ChaosMode.bomb", bomb, "BOMB");
     if (me) {
@@ -1008,7 +1558,14 @@ static void __cdecl match_over() {
     strcpy_s(s_death_story, kDeathBlast);
     s_gravity_at = nullptr;
     s_duds = nullptr;
-    s_home = s_flying = s_marked = s_bomb = s_explode = nullptr;
+    s_home = s_flying = s_marked = s_bomb = s_explode = s_turn_worm = s_swap_hp = nullptr;
+    memset(s_small, 0, sizeof s_small);
+    memset(s_magnet, 0, sizeof s_magnet);
+    s_live = 0;
+    s_scared = s_portal = 0;
+    s_cluster_n = s_want = s_command = s_sent.code = 0;
+    s_zoned = false;
+    s_ballot[0] = 0;
     memset(s_rubber, 0, sizeof s_rubber);
     s_changed = s_big = s_touching = s_swapped = 0;
     s_watch_mines = 0;
@@ -1040,6 +1597,8 @@ static void on_frame(void*) {
     if (now != was) api->log("[Chaos] turn stats %d, worms %d", now & 1, now >> 1);
     was = now;
 #endif
+    static int frame;
+    if (match && ++frame % 15 == 0) count_votes();
     if (!match) {
         match_over();
         s_set = read_settings(api->host_value("chaos", my_settings()));
@@ -1051,9 +1610,9 @@ extern "C" __declspec(dllexport) const WL_ModInfo* WL_GetModInfo() { return &kIn
 
 extern "C" __declspec(dllexport) void WL_ModInit(const WL_Api* a) {
     api = a;
-    if (api->version < 3) { api->log("[ChaosMode] needs WormsLoader 1.3.0"); return; }
+    if (api->version < 4) { api->log("[ChaosMode] needs WormsLoader 1.4.0"); return; }
     static const char* const kChange[] = {"Every round", "Every turn"};
-    s_on = api->setting_bool("enabled", "Chaos Mode\nonline, the host's settings count for all", true);
+    s_on = api->setting_bool("enabled", "Chaos Mode\nonline, the host's settings count for all", false);
     s_explain = api->setting_bool("explain", "Explanations\nsay what the effect does, next to its name", true);
     s_change = api->setting_enum("change", "New effect\nA round is over once every team had a turn.", 0, kChange, 2);
     for (auto& g : kGroups) {
@@ -1067,6 +1626,11 @@ extern "C" __declspec(dllexport) void WL_ModInit(const WL_Api* a) {
             s_wanted[i] = api->setting_bool(id, label, true);
         }
     }
+    api->hotkey("recall", "Recall: jump back 5 seconds", 'R', press_recall, nullptr);
+    api->hotkey("vote1", "Vote / Jinx: first effect", '7', press_vote, (void*)0);
+    api->hotkey("vote2", "Vote / Jinx: second effect", '8', press_vote, (void*)1);
+    api->hotkey("vote3", "Vote / Jinx: third effect", '9', press_vote, (void*)2);
+    api->hotkey("vote_target", "Jinx: next player", '0', press_target, nullptr);
     int bad = api->hook(api->exe(0x968210), (void*)h_pick_wind, &o_pick_wind);
     bad |= api->hook(api->exe(0x960b30), (void*)h_story_get, (void**)&o_story_get);
     bad |= api->hook(api->exe(0x9539ee), (void*)h_blast_distance, &o_blast_distance);
@@ -1088,6 +1652,9 @@ extern "C" __declspec(dllexport) void WL_ModInit(const WL_Api* a) {
         {0x9c83a0, (void*)h_dud_chance, (void**)&o_dud_chance},
         {0x8981d0, (void*)h_power_bar, (void**)&o_power_bar},
         {0x895fb0, (void*)h_reticle, (void**)&o_reticle},
+        {0x7b6220, (void*)h_poll, &o_poll},
+        {0x8875f0, (void*)h_turn_end, (void**)&o_turn_end},
+        {0x8c27d0, (void*)h_explode, (void**)&o_explode},
     };
     for (auto& h : hooks) bad |= api->hook(api->exe(h.va), h.detour, h.original);
     const char* story = s_death_story;

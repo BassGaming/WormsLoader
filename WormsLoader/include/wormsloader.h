@@ -9,7 +9,7 @@
 #pragma once
 #include <stdbool.h>
 
-#define WL_API_VERSION 3 // 2: WL_ModInfo.game, game(), on_screen(), press_key(). 3: host_value(), set_label(), set_marker(), set_spotlight(), setting_group()
+#define WL_API_VERSION 4 // 2: WL_ModInfo.game, game(), on_screen(), press_key(). 3: host_value(), set_label(), set_marker(), set_spotlight(), setting_group(). 4: publish(), player_value(), hotkey_name()
 
 typedef unsigned long long WL_SteamID;
 
@@ -85,4 +85,11 @@ typedef struct WL_Api {
     // Every setting registered after this call goes under this category of the mod's page. The page folds it and adds
     // all on / all off buttons for its checkboxes. Call it like setting_*, only while the mod starts.
     void (*setting_group)(const char* title);
+
+    // --- since version 4 (check api->version >= 4 before calling) ------------------
+    // Small values between the players of a Steam lobby, also during a match. They arrive after a moment and at a
+    // different time on every PC, so never change the match with them directly. Text from other players is untrusted.
+    void (*publish)(const char* key, const char* value);      // my value; does nothing outside a lobby
+    const char* (*player_value)(const char* key, int player); // of the other players, player = 0, 1, ...: "" = none, NULL = no such player. Valid until the next call.
+    const char* (*hotkey_name)(const char* mod, const char* id); // the key the player has set for a mod's hotkey, e.g. "R". Valid until the next call.
 } WL_Api;

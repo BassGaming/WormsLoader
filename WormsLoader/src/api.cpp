@@ -67,6 +67,15 @@ static void api_hotkey(const char* id, const char* label, int vk, WL_HotkeyFn fn
     config_load(g_init_mod);
 }
 
+static const char* api_hotkey_name(const char* mod, const char* id) {
+    static std::string out;
+    out.clear();
+    for (Mod* m : g_mods)
+        if (m->name == mod)
+            for (auto& h : m->hotkeys) if (h.id == id) out = key_name(h.vk);
+    return out.c_str();
+}
+
 static void api_on_frame(WL_FrameFn f, void* u) { s_frame.push_back({f, u}); }
 static void api_on_send(WL_SendFilter f, void* u) { s_send.push_back({f, u}); }
 static void api_on_recv(WL_RecvFilter f, void* u) { s_recv.push_back({f, u}); }
@@ -80,6 +89,7 @@ const WL_Api g_api = {
     api_on_frame, api_on_send, api_on_recv, api_on_steam_callback, api_since_recv,
     api_game, ui_on_screen, ui_press_key,
     net_host_value, ui_set_label, ui_set_marker, ui_set_spotlight, api_setting_group,
+    net_publish, net_player_value, api_hotkey_name,
 };
 
 void api_run_frame() { for (auto& c : s_frame) c.fn(c.user); }

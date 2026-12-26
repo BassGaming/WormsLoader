@@ -45,7 +45,7 @@ static unsigned read_screen_hash() {
     }
 }
 
-static std::string key_name(int vk) {
+std::string key_name(int vk) {
     if (!vk) return "(unbound)";
     char buf[64] = {};
     LONG sc = MapVirtualKeyA(vk, MAPVK_VK_TO_VSC) << 16;

@@ -8,7 +8,7 @@
 
 // Bump with every loader release: players on an older version are offered the update.
 inline const char* const kLoaderName = "WormsLoader";
-inline const char* const kLoaderVersion = "1.3.0";
+inline const char* const kLoaderVersion = "1.4.0";
 
 // ---- supported games (no ASLR, image base 0x400000) ---------------------------------
 // One entry per game build. The exe file name picks the game, PE timestamp + image size pick the build;
@@ -109,6 +109,9 @@ extern std::string g_block_reason; // non-empty = current lobby refused (mod-set
 double net_last_recv();
 void net_lobby_tick(); // game thread, every frame
 const char* net_host_value(const char* key, const char* mine);
+std::string key_name(int vk); // ui.cpp
+void net_publish(const char* key, const char* value);
+const char* net_player_value(const char* key, int player);
 
 // modset.cpp: comparing mod lists between players
 struct ModDiff { std::string mod, need, has; }; // need empty = the host lacks it, has empty = the player lacks it, equal = other file
