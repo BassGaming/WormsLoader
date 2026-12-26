@@ -165,3 +165,14 @@ Pool sizes: 1 with recycling for bazooka, homing missile, grenade, holy grenade,
 Drop `+0x62` = the player controls this shot: `0x936f10` then stores its handle at PayloadMan `+0x20`.
 
 **Mine** (vtable `0xdf1184`): state `+0x100`: 0 arming, 1 armed, 2 fuse burning, 3 EMP, 4 placed by the map, 5 dud. `0x937e70` gives state 4: harmless until `+0x110` (4000 ms), then armed. An armed mine lights its fuse as soon as a worm is in the trigger body `+0xf8`. Fuse `+0x118` = match spec byte `0x195cf39` seconds (0xff = random) unless the drop has one. `+0x114 & 1` = dud.
+
+## Anti-aliasing and Cg shaders (static)
+`/AA` is only `None` or `Fxaa` (option at `0xd6c458`, written at `0xa513eb`); there is no MSAA. FXAA is a fullscreen Cg fragment shader (`Root.FXAA.Frag`).
+Cg profiles are ARB assembly programs (`GL_VERTEX_PROGRAM_ARB` / `GL_FRAGMENT_PROGRAM_ARB`; fragment is GLSL on one vendor path), so `glUseProgram(0)` does not turn them off.
+
+| Address | Name | Notes |
+|---|---|---|
+| `0xb177b0` | FXAA setup | builds the fullscreen pass; instance pointer `0x194f458` |
+| `0x6cb0d0` | Fragment profile on | context `+0x2e0` profile, `+0x2e5` enabled flag; off = `0x6cb110` |
+| `0x6cb150` | Vertex profile off | context `+0x2dc` profile, `+0x2e4` enabled flag |
+| `0x6cb1d0` | Pick fragment profile | latest Cg profile, or GLSL (0x1b60) when the vendor check returns 2 |

@@ -696,6 +696,10 @@ static void render_overlay() {
     glDrawBuffer(GL_BACK);
     glDisable(GL_ALPHA_TEST);
     glDisable(GL_FOG);
+    // The game's Cg shaders are ARB assembly programs, which glUseProgram(0) doesn't turn off. FXAA (/AA:Fxaa) is the
+    // last pass and leaves them on: the overlay was then drawn with the FXAA shader and invisible.
+    glDisable(0x8620 /*VERTEX_PROGRAM_ARB*/);
+    glDisable(0x8804 /*FRAGMENT_PROGRAM_ARB*/);
     glDisable(GL_TEXTURE_GEN_S); glDisable(GL_TEXTURE_GEN_T);
     if (active_tex)
         for (int u = 1; u < 4; u++) { active_tex(0x84C0 + u); glDisable(GL_TEXTURE_2D); glDisable(GL_TEXTURE_1D); }
