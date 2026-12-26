@@ -252,7 +252,27 @@ static void draw_lobby_warning() {
     ImGui::End();
 }
 
+static void draw_mod_versions(const std::string& loader, const std::string& mods) { // mods as in g_modlist; shows name and version
+    std::string list = "WormsLoader " + loader.substr(0, 40);
+    size_t at = 0;
+    for (size_t end; (end = mods.find(';', at)) != std::string::npos; at = end + 1) {
+        std::string item = mods.substr(at, end - at);
+        size_t v = item.find('@');
+        if (v != std::string::npos) list += ", " + item.substr(0, v) + " " + item.substr(v + 1, item.find('@', v + 1) - v - 1);
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", list.c_str());
+    ImGui::PopStyleColor();
+}
+
 static void draw_lobby_page() {
+    if (g_lobby.empty()) {
+        ImGui::TextWrapped("You are not in an online lobby. Once you join or host one, this page compares everyone's mods and versions with the host's.");
+        ImGui::Separator();
+        ImGui::TextUnformatted("The other players will see that you have:");
+        draw_mod_versions(kLoaderVersion, g_modlist);
+        return;
+    }
     ImGui::TextWrapped("Mods of everyone in this lobby, compared with the host's. Mods that only change a player's own screen don't have to match.");
     for (auto& m : g_lobby) {
         ImGui::Separator();
@@ -261,23 +281,13 @@ static void draw_lobby_page() {
         ImGui::TextColored(m.state == LobbyMember::Ok ? m.diffs.empty() ? kGreen : kYellow : m.state == LobbyMember::Unknown ? kYellow : kRed,
                            "%s", member_status(m).c_str());
         draw_diffs(m.diffs);
-        if (m.loader.empty()) continue;
-        std::string list = "WormsLoader " + m.loader.substr(0, 40);
-        size_t at = 0; // g_modlist format: show only name and version
-        for (size_t end; (end = m.mods.find(';', at)) != std::string::npos; at = end + 1) {
-            std::string item = m.mods.substr(at, end - at);
-            size_t v = item.find('@');
-            if (v != std::string::npos) list += ", " + item.substr(0, v) + " " + item.substr(v + 1, item.find('@', v + 1) - v - 1);
-        }
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        ImGui::TextWrapped("%s", list.c_str());
-        ImGui::PopStyleColor();
+        if (!m.loader.empty()) draw_mod_versions(m.loader, m.mods);
     }
 }
 
 static void draw_new_page(Update* u) {
     ImGui::Text("%s  v%s", u->name.c_str(), u->version.c_str());
-    ImGui::TextDisabled("new mod, not installed");
+    ImGui::TextDisabled(u->state == Update::Done ? "new mod, active after a restart" : "new mod, not installed");
     ImGui::Separator();
     ImGui::TextWrapped("%s", u->description.c_str());
     ImGui::Spacing();
@@ -369,17 +379,22 @@ static void draw() {
             ImGui::BeginGroup();
             ImGui::BeginChild("list", ImVec2(ImGui::GetContentRegionAvail().x * .3f, -ImGui::GetTextLineHeightWithSpacing()), ImGuiChildFlags_Borders);
             if (ImGui::Selectable(find_update(kLoaderName) ? "WormsLoader  (update)" : "WormsLoader", s_selected == kPageLoader)) s_selected = kPageLoader;
-            if (!g_lobby.empty() && ImGui::Selectable("Lobby mod check", s_selected == kPageLobby)) s_selected = kPageLobby;
+            if (ImGui::Selectable("Lobby mod check", s_selected == kPageLobby)) s_selected = kPageLobby;
             ImGui::Separator();
             for (int i = 0; i < (int)g_mods.size(); i++) {
                 Mod* m = g_mods[i];
                 std::string label = m->name + "  v" + m->version + (m->error.empty() ? "" : "  (error)") + (find_update(m->name) ? "  (update)" : "");
                 if (ImGui::Selectable(label.c_str(), s_selected == i)) s_selected = i;
             }
-            if (!new_mods().empty()) ImGui::SeparatorText("New mods");
-            for (int i = 0; i < (int)updater_list().size(); i++) {
-                Update* u = updater_list()[i];
-                if (u->fresh && ImGui::Selectable((u->name + "  (download)").c_str(), s_selected == kPageNew + i)) s_selected = kPageNew + i;
+            for (int done = 1; done >= 0; done--) { // just downloaded mods count as installed, the others follow as new
+                bool header = done;
+                for (int i = 0; i < (int)updater_list().size(); i++) {
+                    Update* u = updater_list()[i];
+                    if (!u->fresh || (u->state == Update::Done) != (done == 1)) continue;
+                    if (!header) { ImGui::SeparatorText("New mods"); header = true; }
+                    std::string label = u->name + (done ? "  v" + u->version + "  (restart)" : "  (download)");
+                    if (ImGui::Selectable(label.c_str(), s_selected == kPageNew + i)) s_selected = kPageNew + i;
+                }
             }
             if (g_mods.empty()) ImGui::TextDisabled(g_known_build ? "No mods installed" : "Mods disabled");
             ImGui::EndChild();
@@ -387,7 +402,7 @@ static void draw() {
             ImGui::EndGroup();
             ImGui::SameLine();
             ImGui::BeginChild("detail", ImVec2(0, 0));
-            if (s_selected == kPageLobby && !g_lobby.empty()) draw_lobby_page();
+            if (s_selected == kPageLobby) draw_lobby_page();
             else if (s_selected >= kPageNew) draw_new_page(updater_list()[s_selected - kPageNew]);
             else if (s_selected >= 0 && s_selected < (int)g_mods.size()) draw_mod_page(g_mods[s_selected]);
             else draw_loader_page();

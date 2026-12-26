@@ -45,7 +45,7 @@ Output: `build\out\dinput8.dll`. Sources in `src/`, public API in `include/worms
 
 ## Mod-set handshake
 `LobbyEnter_t` (504) → if we own the lobby, set `wl_modset` (hex hash of `01.83.31.37|name@ver;...` over the non-client-only mods), `wl_mods` and `wl_relay`. Otherwise compare. On a mismatch (or a vanilla host while we have net mods), all P2P traffic for the lobby is dropped and an overlay message explains why. The game then fails to connect by itself; we don't force-leave the lobby.
-Every player (loader 1.2.0+) also publishes loader version, hash and full mod list as lobby member data. `net_lobby_tick` compares all members with the host once a second: "Lobby mod check" page, a 20 s warning on changes, and a `lobby mods:` log line. A different file with the same version is only a warning. Only the version hash refuses.
+Every player (loader 1.2.0+) also publishes loader version, hash and full mod list as lobby member data. `net_lobby_tick` compares all members with the host once a second: "Lobby mod check" page (always listed; outside a lobby it shows your own mods), a 20 s warning on changes, and a `lobby mods:` log line. A different file with the same version is only a warning. Only the version hash refuses.
 
 ## Relay
 Frames are `WLR1 | lobby | from | to | payload` over UDP; `to=0` is a 1-second hello. The host's `relay=` setting goes into the lobby, and joiners follow it. The relay keeps a player's slot for `--keep` seconds of silence, and an address change for the same Steam ID counts as a reconnect.
