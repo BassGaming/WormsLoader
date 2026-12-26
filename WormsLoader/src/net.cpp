@@ -338,6 +338,27 @@ const char* net_host_value(const char* key, const char* mine) {
     return out.c_str();
 }
 
+// WL_Api::publish / player_value: lobby member data wl_p_<key>.
+void net_publish(const char* key, const char* value) {
+    if (!s_in_lobby) return;
+    void* mm = SteamMatchmaking_();
+    ((SetMemberData_t)vtbl(mm)[25])(mm, s_lobby, (std::string("wl_p_") + key).c_str(), value);
+}
+const char* net_player_value(const char* key, int player) {
+    static std::string out;
+    if (!s_in_lobby || player < 0) return nullptr;
+    void* mm = SteamMatchmaking_();
+    int n = ((GetNumMembers_t)vtbl(mm)[17])(mm, s_lobby);
+    for (int i = 0; i < n; i++) {
+        u64 id = 0;
+        ((GetMember_t)vtbl(mm)[18])(mm, &id, s_lobby, i);
+        if (id == s_me || player--) continue;
+        out = member_data(id, (std::string("wl_p_") + key).c_str());
+        return out.c_str();
+    }
+    return nullptr;
+}
+
 void net_lobby_tick() {
     static double next;
     if (!s_in_lobby || wl_time() < next) return;

@@ -18,7 +18,7 @@ It works only with the current Steam version of the game (build 01.83.31.37). Wi
 | **MatchStartFix** (built in) | Fixes online lobbies where everyone is ready but the match never starts. Only the host needs it. | on |
 | **Reconnect** | Keeps an online match running through an internet drop, by default up to 2 minutes instead of about 25 seconds. If someone's game crashes, the others wait that long too. | on |
 | **SkipIntro** | Skips the legal screen, the intro movies and the "press any key" screen. Mutes the game until the main menu, because before that it ignores your volume settings. | on |
-| **ChaosMode** | A new random effect every round: low gravity, tornado, giant worms, one weapon for everyone, a hot potato bomb and 37 more. The lobby host picks the effects and how often they change, and everyone in the lobby needs it. | on |
+| **ChaosMode** | A new random effect every round: low gravity, tornado, giant worms, one weapon for everyone, a hot potato bomb and 59 more, some picked by vote. The lobby host picks the effects and how often they change, and everyone in the lobby needs it. Turn it on in the Mods menu. | off |
 | **TurnAlert** | Flashes the taskbar button when your turn starts in an online match while you are in another window. | on |
 | **FpsCap** | Frame-rate cap, adjustable in the Mods menu. | on, 144 fps |
 | **Borderless** | Borderless fullscreen window: no screen flicker when you alt-tab. Turn it on in the Mods menu and restart the game. | off |
