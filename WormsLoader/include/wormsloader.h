@@ -9,7 +9,7 @@
 #pragma once
 #include <stdbool.h>
 
-#define WL_API_VERSION 2 // 2: WL_ModInfo.game, game(), on_screen(), press_key()
+#define WL_API_VERSION 3 // 2: WL_ModInfo.game, game(), on_screen(), press_key(). 3: host_value(), set_label(), set_marker(), set_spotlight(), setting_group()
 
 typedef unsigned long long WL_SteamID;
 
@@ -47,6 +47,7 @@ typedef struct WL_Api {
     // --- settings & hotkeys (call ONLY inside WL_ModEarlyInit / WL_ModInit) -------------------------
     // Return a pointer to the live value. The loader draws the widget in the Mods menu
     // and persists it to Mods\<Name>\settings.ini.
+    // Text after a line break in the label is shown dimmed as an explanation (since version 3).
     bool*  (*setting_bool)(const char* id, const char* label, bool def);
     int*   (*setting_int)(const char* id, const char* label, int def, int min, int max);
     float* (*setting_float)(const char* id, const char* label, float def, float min, float max);
@@ -68,4 +69,20 @@ typedef struct WL_Api {
     const char* (*game)(void);             // detected game id, e.g. "WormsClanWars"
     bool (*on_screen)(const char* name);   // true while the top GUI screen is `name`, e.g. "ScreenTitle"
     void (*press_key)(int vk);             // posts a key press (Windows VK code) to the game window; menus react
+
+    // --- since version 3 (check api->version >= 3 before calling) ------------------
+    // A setting the lobby host decides for everyone. In a lobby the host publishes `mine` under `key` and everyone
+    // gets the host's value ("" until it arrives). Outside a lobby it returns `mine`. mine = NULL only reads:
+    // use that once a match runs, so a host changing the setting mid-match can't desync it.
+    // The result is valid until the next call.
+    const char* (*host_value)(const char* key, const char* mine);
+    // Text in the bottom right corner of the screen, "" = none. The first line is drawn larger. Mods share the corner.
+    // bottom: where the label's lower edge sits, 0 = top of the screen, 1 = bottom (the match HUD starts at about 0.7).
+    void (*set_label)(const char* mod, const char* text, float bottom);
+    // Positions in the game's GUI space: 1024 x 576, centre 0,0, y up. Both stay until changed.
+    void (*set_marker)(const char* mod, float x, float y, const char* text); // text centred above a point, "" = none
+    void (*set_spotlight)(const char* mod, float x, float y, float radius);  // black outside the circle, radius 0 = off
+    // Every setting registered after this call goes under this category of the mod's page. The page folds it and adds
+    // all on / all off buttons for its checkboxes. Call it like setting_*, only while the mod starts.
+    void (*setting_group)(const char* title);
 } WL_Api;

@@ -39,7 +39,9 @@ static void api_log(const char* fmt, ...) {
 static Setting* add_setting(const char* id, const char* label, SettingType t) {
     if (!g_init_mod) { wl_log("setting '%s' registered outside WL_ModEarlyInit/WL_ModInit, ignored", id); static Setting dummy; return &dummy; }
     Setting* s = new Setting();
-    s->id = id; s->label = label; s->type = t;
+    s->id = id; s->label = label; s->type = t; s->group = g_init_mod->group;
+    size_t nl = s->label.find('\n');
+    if (nl != std::string::npos) { s->help = s->label.substr(nl + 1); s->label.resize(nl); }
     g_init_mod->settings.push_back(s);
     return s;
 }
@@ -58,6 +60,7 @@ static int* api_setting_enum(const char* id, const char* label, int def, const c
     config_load(g_init_mod);
     return &s->value.i;
 }
+static void api_setting_group(const char* title) { if (g_init_mod) g_init_mod->group = title; }
 static void api_hotkey(const char* id, const char* label, int vk, WL_HotkeyFn fn, void* user) {
     if (!g_init_mod) { wl_log("hotkey '%s' registered outside WL_ModEarlyInit/WL_ModInit, ignored", id); return; }
     g_init_mod->hotkeys.push_back({id, label, vk, fn, user});
@@ -76,6 +79,7 @@ const WL_Api g_api = {
     api_setting_bool, api_setting_int, api_setting_float, api_setting_enum, api_hotkey,
     api_on_frame, api_on_send, api_on_recv, api_on_steam_callback, api_since_recv,
     api_game, ui_on_screen, ui_press_key,
+    net_host_value, ui_set_label, ui_set_marker, ui_set_spotlight, api_setting_group,
 };
 
 void api_run_frame() { for (auto& c : s_frame) c.fn(c.user); }

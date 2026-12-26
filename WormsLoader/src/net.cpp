@@ -320,6 +320,24 @@ static std::string host_list() { // hosts before 1.2.0 only publish wl_mods (net
     return l.empty() ? lobby_data("wl_mods") : l;
 }
 
+// WL_Api::host_value: lobby data wl_v_<key>, written by the host.
+const char* net_host_value(const char* key, const char* mine) {
+    static std::string out;
+    if (!s_in_lobby) return mine;
+    std::string k = std::string("wl_v_") + key;
+    out = lobby_data(k.c_str());
+    if (mine && out != mine) {
+        void* mm = SteamMatchmaking_();
+        u64 owner = 0;
+        ((GetLobbyOwner_t)vtbl(mm)[35])(mm, &owner, s_lobby);
+        if (owner == s_me) {
+            ((SetLobbyData_t)vtbl(mm)[20])(mm, s_lobby, k.c_str(), mine);
+            out = mine;
+        }
+    }
+    return out.c_str();
+}
+
 void net_lobby_tick() {
     static double next;
     if (!s_in_lobby || wl_time() < next) return;

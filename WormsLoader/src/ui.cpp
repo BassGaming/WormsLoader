@@ -3,6 +3,8 @@
 // input (window messages + DirectInput) while the overlay has focus.
 #include "loader.h"
 #include <MinHook.h>
+#include <algorithm>
+#include <map>
 #include <GL/gl.h>
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include <imgui.h>
@@ -119,8 +121,44 @@ static void draw_setting(Mod* m, Setting* s) {
         break;
     }
     }
+    if (!s->help.empty()) {
+        if (s->type == SettingType::Bool) ImGui::SameLine(ImMax(ImGui::GetFontSize() * 14, ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + 8));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("%s", s->help.c_str());
+        ImGui::PopStyleColor();
+    }
     // Sliders fire every drag step; saving on release keeps the ini writes cheap.
     if (changed || edited || ImGui::IsItemDeactivatedAfterEdit()) config_save(m);
+    ImGui::PopID();
+}
+
+// One category: a fold with a count, and buttons that switch all its checkboxes.
+static void draw_group(Mod* m, const std::string& title) {
+    std::vector<Setting*> list, checks;
+    for (Setting* s : m->settings) if (s->group == title) { list.push_back(s); if (s->type == SettingType::Bool) checks.push_back(s); }
+    int on = 0;
+    for (Setting* s : checks) on += s->value.b;
+    std::string label = title;
+    if (!checks.empty()) label += "  (" + std::to_string(on) + " of " + std::to_string(checks.size()) + " on)";
+    ImGui::PushID((m->name + title).c_str());
+    bool open = ImGui::CollapsingHeader((label + "###fold").c_str(), ImGuiTreeNodeFlags_AllowOverlap);
+    if (checks.size() > 1) {
+        const ImGuiStyle& st = ImGui::GetStyle();
+        float w = ImGui::CalcTextSize("All onAll off").x + 4 * st.FramePadding.x + 2 * st.ItemSpacing.x;
+        ImGui::SameLine(ImGui::GetContentRegionMax().x - w);
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg)); // or they vanish in the header
+        bool all = ImGui::Button("All on");
+        ImGui::SameLine();
+        bool none = ImGui::Button("All off");
+        ImGui::PopStyleColor();
+        if (all || none) { for (Setting* s : checks) s->value.b = all; config_save(m); }
+    }
+    if (open) {
+        ImGui::Indent();
+        for (Setting* s : list) draw_setting(m, s);
+        ImGui::Unindent();
+        ImGui::Spacing();
+    }
     ImGui::PopID();
 }
 
@@ -363,11 +401,65 @@ static void draw_mod_page(Mod* m) {
     ImGui::TextWrapped("%s", m->description.c_str());
     if (!m->settings.empty()) {
         ImGui::SeparatorText("Settings");
-        for (Setting* s : m->settings) draw_setting(m, s);
+        for (Setting* s : m->settings) if (s->group.empty()) draw_setting(m, s);
+        ImGui::Spacing();
+        std::vector<std::string> done;
+        for (Setting* s : m->settings) {
+            if (s->group.empty() || std::find(done.begin(), done.end(), s->group) != done.end()) continue;
+            done.push_back(s->group);
+            draw_group(m, s->group);
+        }
     }
     if (!m->hotkeys.empty()) {
         ImGui::SeparatorText("Hotkeys");
         for (Hotkey& h : m->hotkeys) draw_hotkey(h, m);
+    }
+}
+
+struct Label { std::string text; float bottom = 1; };
+static std::map<std::string, Label> s_labels;
+void ui_set_label(const char* mod, const char* text, float bottom) { s_labels[mod] = {text, bottom}; }
+
+struct Overlay { float x = 0, y = 0, radius = 0; std::string text; };
+static std::map<std::string, Overlay> s_markers, s_spots;
+void ui_set_marker(const char* mod, float x, float y, const char* text) { s_markers[mod] = {x, y, 0, text}; }
+void ui_set_spotlight(const char* mod, float x, float y, float radius) { s_spots[mod] = {x, y, radius}; }
+
+static void draw_overlays() {
+    ImVec2 size = ImGui::GetIO().DisplaySize;
+    ImDrawList* d = ImGui::GetBackgroundDrawList();
+    auto pixel = [&](float x, float y) { return ImVec2((x / 1024 + .5f) * size.x, (.5f - y / 576) * size.y); };
+    for (auto& [mod, o] : s_spots) {
+        if (o.radius <= 0) continue;
+        float r = o.radius / 576 * size.y, w = size.x + size.y; // a ring this thick covers the screen from any centre on it
+        d->AddCircle(pixel(o.x, o.y), r + w / 2, IM_COL32_BLACK, 96, w);
+    }
+    for (auto& [mod, o] : s_markers) {
+        if (o.text.empty()) continue;
+        float font = size.y * .03f;
+        ImVec2 t = ImGui::GetFont()->CalcTextSizeA(font, FLT_MAX, 0, o.text.c_str()), p = pixel(o.x, o.y);
+        p.x -= t.x / 2; p.y -= t.y;
+        d->AddRectFilled(ImVec2(p.x - 6, p.y - 2), ImVec2(p.x + t.x + 6, p.y + t.y + 2), IM_COL32(0, 0, 0, 160), 4);
+        d->AddText(ImGui::GetFont(), font, p, IM_COL32(255, 210, 60, 255), o.text.c_str());
+    }
+}
+
+static void draw_labels() {
+    float y = ImGui::GetIO().DisplaySize.y;
+    for (auto& [mod, label] : s_labels) {
+        const std::string& text = label.text;
+        if (text.empty()) continue;
+        y = ImMin(y, ImGui::GetIO().DisplaySize.y * label.bottom); // several labels stack upwards
+        ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x * .985f, y), ImGuiCond_Always, ImVec2(1, 1));
+        ImGui::SetNextWindowBgAlpha(.55f);
+        ImGui::Begin(("##wllabel" + mod).c_str(), nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoFocusOnAppearing);
+        size_t nl = text.find('\n');
+        ImGui::SetWindowFontScale(1.8f);
+        ImGui::TextColored(kYellow, "%s", text.substr(0, nl).c_str());
+        ImGui::SetWindowFontScale(1.3f);
+        if (nl != std::string::npos) ImGui::TextUnformatted(text.c_str() + nl + 1);
+        y -= ImGui::GetWindowHeight() + 8;
+        ImGui::End();
     }
 }
 
@@ -385,6 +477,8 @@ static void draw() {
 
     draw_refusal();
     draw_lobby_warning();
+    draw_overlays();
+    draw_labels();
 
     // An unknown build has no known main menu: show the message right away.
     draw_update_banner(!s_open && (screen == kScreenMain || !g_known_build));
@@ -474,6 +568,7 @@ static void create_context(HWND hwnd) {
     c[ImGuiCol_CheckMark] = c[ImGuiCol_SliderGrab] = c[ImGuiCol_SliderGrabActive] = ImVec4(1, .85f, .35f, 1);
     c[ImGuiCol_Border] = c[ImGuiCol_Separator] = ImVec4(.75f, .55f, .30f, .6f);
     c[ImGuiCol_Text] = ImVec4(.98f, .93f, .80f, 1);
+    c[ImGuiCol_TextDisabled] = ImVec4(.75f, .68f, .55f, 1);
     st.ScaleAllSizes(scale);
     ImGui_ImplOpenGL2_Init();
     strncpy_s(s_relay_buf, loader_ini("relay", "").c_str(), _TRUNCATE);

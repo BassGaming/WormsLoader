@@ -13,9 +13,11 @@ Public repo: GitHub `BassGaming/WormsLoader`; players install from its releases.
 | `FpsCap/` | Mod: frame-rate cap (slider + input box) | `FpsCap/CLAUDE.md` |
 | `SkipIntro/` | Mod: skip the Team17 legal screen, intro movies and title screen | `SkipIntro/CLAUDE.md` |
 | `TurnAlert/` | Mod: flash the taskbar when your online turn starts | `TurnAlert/CLAUDE.md` |
+| `ChaosMode/` | Mod: a new random effect every round, decided by the lobby host | `ChaosMode/CLAUDE.md` |
 | `CustomItems/` | Mod: new weapons (stock-crash bazooka; so far the chart model + asset pipeline) | `CustomItems/CLAUDE.md` |
 | `tools/` | `xom.py`: read/write the game's XOM bundles (.bdl/.xom) | docstring in the file |
 | `Trace/` | Dev tool: call counter over every exe function, for RE | `Trace/CLAUDE.md` |
+| `decomp/` | Reverse engineering notes (addresses, structs) + `find.py` lookup tool | `decomp/README.md` |
 
 ## How the loader works (summary)
 - The game imports `DINPUT8.dll`; our `dinput8.dll` in the game folder is loaded instead and forwards `DirectInput8Create` to the system DLL. (`opengl32.dll` in the game folder is ReShade — don't touch it.)
@@ -49,6 +51,7 @@ Display options live in `CommonData\local.cfg` (`/W`, `/H`, `/WIN` = windowed, o
 5. A new mod for players gets a line `Name|description` in `mods.txt`. Players who don't have it see it under "New mods" in the Mods menu with a download button (loader 1.2.0+).
 
 ## Reverse engineering
+- Look in `decomp/README.md` before searching the exe, and save every new finding there (hooks, structs, dead ends), marked `static` or `live`.
 - No ASLR: image base 0x400000, so exe VAs are absolute (`api->exe(va)`).
 - No Ghidra installed. Ad-hoc RE has been done with Python `pefile` + `capstone`; a venv with these gets recreated as needed.
 - Screen names hash with the game's djb2-xor (`djb2x` in `WormsLoader/src/loader.h`).

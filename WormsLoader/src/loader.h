@@ -8,7 +8,7 @@
 
 // Bump with every loader release: players on an older version are offered the update.
 inline const char* const kLoaderName = "WormsLoader";
-inline const char* const kLoaderVersion = "1.2.1";
+inline const char* const kLoaderVersion = "1.3.0";
 
 // ---- supported games (no ASLR, image base 0x400000) ---------------------------------
 // One entry per game build. The exe file name picks the game, PE timestamp + image size pick the build;
@@ -48,6 +48,7 @@ struct Setting {
     float fmin = 0, fmax = 0;
     int imin = 0, imax = 0;
     std::vector<std::string> options;
+    std::string help, group; // group "" = above the categories
 };
 struct Hotkey {
     std::string id, label;
@@ -58,6 +59,7 @@ struct Hotkey {
 struct Mod {
     std::string name, version, author, description, dir, error;
     bool client_only = false;
+    std::string group; // category of the settings registered next
     std::vector<Setting*> settings; // pointers stay stable: values are handed to mods
     std::vector<Hotkey> hotkeys;
     HMODULE module = nullptr;
@@ -106,6 +108,7 @@ extern std::string g_net_status; // shown in the Mods menu
 extern std::string g_block_reason; // non-empty = current lobby refused (mod-set mismatch)
 double net_last_recv();
 void net_lobby_tick(); // game thread, every frame
+const char* net_host_value(const char* key, const char* mine);
 
 // modset.cpp: comparing mod lists between players
 struct ModDiff { std::string mod, need, has; }; // need empty = the host lacks it, has empty = the player lacks it, equal = other file
@@ -152,3 +155,6 @@ void ui_install();
 void dinput_wrap(void* idirectinput8);
 bool ui_on_screen(const char* name);
 void ui_press_key(int vk);
+void ui_set_label(const char* mod, const char* text, float bottom);
+void ui_set_marker(const char* mod, float x, float y, const char* text);
+void ui_set_spotlight(const char* mod, float x, float y, float radius);
