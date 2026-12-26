@@ -17,7 +17,7 @@ static int* s_change;
 static bool *s_explain, *s_wanted[kEffects];
 
 static const WL_ModInfo kInfo = {
-    "ChaosMode", "1.1.0", "WormsLoader",
+    "ChaosMode", "1.1.1", "WormsLoader",
     "A new random effect every round: low gravity, tornado winds, giant worms, one weapon for everyone and more. "
     "The lobby host's setting decides, and everyone in the lobby needs the mod. Off until you turn it on.",
     false, "WormsClanWars",
@@ -1498,6 +1498,7 @@ static void __fastcall h_power_bar(BYTE* hud, void*, int arg) { blind(o_power_ba
 static void __fastcall h_reticle(BYTE* hud, void*, int arg) { blind(o_reticle, hud, arg); }
 
 // ---- drawing ------------------------------------------------------------------------------------
+// Into the space of set_marker: 1024 x 576 with the centre at 0,0. The game's HUD space starts in the bottom left corner instead.
 static Vec to_screen(float x, float y) {
     float world[3] = {x, y, 0}, hud[3] = {}, *point = world, *result = hud;
     __asm {
@@ -1510,7 +1511,8 @@ static Vec to_screen(float x, float y) {
         add esp, 8
         popad
     }
-    return {hud[0], hud[1]};
+    BYTE* gui = at<BYTE*>(0x194e8a4);
+    return {(hud[0] / at<float>(gui, 0x1fc) - .5f) * 1024, (hud[1] / at<float>(gui, 0x200) - .5f) * 576};
 }
 
 static void mark_at(const char* key, float x, float y, const char* text) {
@@ -1541,8 +1543,11 @@ static void draw_extras(bool match) {
     mark("ChaosMode.bounty", target, "BOUNTY");
     mark("ChaosMode.bomb", bomb, "BOMB");
     if (me) {
-        Vec c = to_screen(pos(me).x, pos(me).y), edge = to_screen(pos(me).x + 60, pos(me).y);
-        api->set_spotlight("ChaosMode", c.x, c.y, edge.x > c.x ? edge.x - c.x : c.x - edge.x);
+        Vec c = to_screen(pos(me).x, pos(me).y);
+        float r = to_screen(pos(me).x, pos(me).y + 60).y - c.y, x = 520 + r, y = 300 + r;
+        // Seen from far away the circle waits just outside the screen: the loader's black area around it isn't endless.
+        c = {c.x > x ? x : c.x < -x ? -x : c.x, c.y > y ? y : c.y < -y ? -y : c.y};
+        api->set_spotlight("ChaosMode", c.x, c.y, r > 1 ? r : 1);
     } else {
         api->set_spotlight("ChaosMode", 0, 0, 0);
     }

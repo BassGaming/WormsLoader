@@ -32,7 +32,7 @@ Gameplay mod (`client_only = false`, needs loader 1.4.0 / API 4). A random effec
 | WormMan destroyed (mid-function) | `0x7d23db` | end of a match; a rematch starts too fast for `on_frame` to see the gap |
 
 The story text of the worm death blast (`0x7e0f83`) is patched to our buffer, for volatile worms.
-Fog of war and the BOMB / BOUNTY marker are drawn by the loader (`set_spotlight`, `set_marker`) from `on_frame`, display only.
+Fog of war and the BOMB / BOUNTY marker are drawn by the loader (`set_spotlight`, `set_marker`) from `on_frame`, display only. Up to 1.1.0 they sat half a screen too far up and right (user, live); 1.1.1 converts from the game's corner origin, not yet seen in the game.
 Hot potato: the bomb stays for 4 rounds (every team one turn = 1 round, also with a new effect every turn) while other effects come and go; one bomb at a time.
 
 **Active effects:** `s_rounds.effect` is what the label shows, `s_rounds.on` what it stands for (two for double trouble, the hidden one for mystery), `s_live` what counts right now. `is()` reads `s_live`. A jinx (`s_rounds.target`) begins its effect at the victim's turn start and ends it at the next one. `kClash` lists what double trouble never combines.
@@ -53,4 +53,4 @@ Second user test (2026-12-26, all effects): big worms works, no crash. Broken: s
 The normal build logs swaps, the number of shots per weapon for double tap / shotgun wedding, and the state changes of the mines for 20 s.
 First online match (2026-12-26, 2 players, 15 rounds, v1.0.0): in sync the whole match, no drops. Solid ground works (user). Double tap and shotgun wedding: the log shows 2 and 3 shots for grenade and bazooka.
 **Not yet verified:** the fixes to bouncy castle, swap meet and minefield (none came up), and the reset for a rematch.
-**1.1.0 (22 effects, weapon roulette to jinx): built and the round rules are tested, nothing of it has run in the game yet.** Riskiest: body swap (the game never lets a team play another team's worm), zombies (its own revive code, called from outside), meteors and bomblets (payloads without their gadget), the vote message online.
+**1.1.0 (22 effects, weapon roulette to jinx): built and the round rules are tested.** First online match (2026-12-26, 2 players, 9 rounds): played to the results screen, no drops or errors; body swap worked (user); recoil (as mystery) and health swap came up but nobody could judge them. The other 18 and the vote message have not run yet. Riskiest: body swap (the game never lets a team play another team's worm), zombies (its own revive code, called from outside), meteors and bomblets (payloads without their gadget), the vote message online.

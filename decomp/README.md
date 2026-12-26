@@ -128,7 +128,7 @@ Projectile base classes: vtable slot of a payload `+0xa0` launch, `+0xa4` tick, 
 | Address | Name | Notes |
 |---|---|---|
 | `0x9af560` / `0x9af5d0` | Input event value / channel | eax = event pointer; float at event `+0x1c`, channel at `+0x14`. Channel number from its name: `0x9e7250` cdecl("WalkLeftRight"), table filled after the mods load |
-| `0xb5ec20` | World to GUI position | cdecl(float world[3], float out[3]), eax = camera (0 = the game's) |
+| `0xb5ec20` | World to GUI position | cdecl(float world[3], float out[3]), eax = camera (0 = the game's). Result: 0,0 = BOTTOM LEFT corner, y up, size = floats `*0x194e8a4` `+0x1fc` / `+0x200` (subtract half for a centred position, like the worm name tags at `0x842000`). `0xb5ee00` = same plus al = on screen |
 | `0x895fb0` | HudReticle update | thiscall ret 4, like HudPowerBar `0x8981d0`: byte `+5` wanted, `+6` current visibility |
 | `0x7968a0` | Carve crater | eax = land + 0x28, stack x, y, radius, ret 0xc; al = NOTHING was removed. Only explosions use it, and they cut a second time with `0x798cb0` |
 | `0x7aed10` | Find free spot on the map | stdcall(land `*0x1950854`, float out[3], body handle*); tries up to 32 random places by moving that body there; out[0] <= 0 = none |
