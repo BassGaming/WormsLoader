@@ -31,6 +31,8 @@ wl_mod(Borderless)
 wl_mod(FpsCap)
 wl_mod(SkipIntro)
 wl_mod(TurnAlert)
+wl_mod(ChaosMode)
+add_executable(chaostest ChaosMode/test/chaostest.cpp)
 wl_mod(CustomItems)
 # Data the loader serves: bundles\*.bdl (loaded with Weapons.bdl) and files\<mount>\... (script overrides).
 add_custom_command(TARGET CustomItems POST_BUILD
