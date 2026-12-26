@@ -10,14 +10,23 @@ add_library(imgui STATIC
 target_include_directories(imgui PUBLIC ${TP}/imgui)
 
 # Output name dinput8.dll: the game imports DINPUT8.dll, so Windows loads this from the game folder.
-add_library(WormsLoader SHARED src/dllmain.cpp src/api.cpp src/config.cpp src/net.cpp src/ui.cpp src/assets.cpp src/matchfix.cpp src/modset.cpp src/updater.cpp src/dinput8.def)
-target_include_directories(WormsLoader PRIVATE include)
-target_link_libraries(WormsLoader PRIVATE minhook imgui opengl32 ws2_32 winhttp bcrypt)
-set_target_properties(WormsLoader PROPERTIES OUTPUT_NAME dinput8
-                                             RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/out
-                                             RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR}/out)
+function(wl_loader target dir)
+  add_library(${target} SHARED src/dllmain.cpp src/api.cpp src/config.cpp src/net.cpp src/ui.cpp src/assets.cpp src/matchfix.cpp src/modset.cpp src/updater.cpp src/dinput8.def)
+  target_include_directories(${target} PRIVATE include)
+  target_link_libraries(${target} PRIVATE minhook imgui opengl32 ws2_32 winhttp bcrypt)
+  set_target_properties(${target} PROPERTIES OUTPUT_NAME dinput8
+                                             RUNTIME_OUTPUT_DIRECTORY ${dir}
+                                             RUNTIME_OUTPUT_DIRECTORY_RELEASE ${dir})
+endfunction()
+wl_loader(WormsLoader ${CMAKE_BINARY_DIR}/out)
+# Nexus Mods forbids auto-updaters: this build shows available updates but contains no download code.
+wl_loader(WormsLoaderNexus ${CMAKE_BINARY_DIR}/nexus)
+target_compile_definitions(WormsLoaderNexus PRIVATE WL_NEXUS)
 
 # Self-check for the parts that need no game: hashing, ini round-trip, updater.
-add_executable(wl_selftest test/selftest.cpp src/config.cpp src/modset.cpp src/updater.cpp)
-target_include_directories(wl_selftest PRIVATE include src)
-target_link_libraries(wl_selftest PRIVATE winhttp bcrypt)
+foreach(t wl_selftest wl_selftest_nexus)
+  add_executable(${t} test/selftest.cpp src/config.cpp src/modset.cpp src/updater.cpp)
+  target_include_directories(${t} PRIVATE include src)
+  target_link_libraries(${t} PRIVATE winhttp bcrypt)
+endforeach()
+target_compile_definitions(wl_selftest_nexus PRIVATE WL_NEXUS)

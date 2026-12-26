@@ -42,10 +42,11 @@ Launch: `steam://rungameid/233840`. The game must be closed while installing.
 Display options live in `CommonData\local.cfg` (`/W`, `/H`, `/WIN` = windowed, otherwise exclusive fullscreen); the game rewrites it from Video Settings. The Borderless mod works with either mode.
 
 ## Release
-1. Bump `version` of every changed mod, and `kLoaderVersion` (`WormsLoader/src/loader.h`) if the loader changed. Players are only offered a component whose version went up.
+1. Bump `version` of every changed mod, and `kLoaderVersion` (`WormsLoader/src/loader.h`) if the loader changed. Players are only offered a component whose version went up. `release.ps1` ships a component whose version is already published exactly as published (the lobby check compares file hashes), so a change without a bump is left out.
 2. `powershell -File release.ps1` builds, tests and fills `build\release`; it prints the `gh release create` command (tag = loader version; for a mod-only release pick another new tag).
 3. Every release must hold ALL files of `build\release`, unchanged mods too: the updater reads only the latest release.
-4. A new mod for players gets a line `Name|description` in `mods.txt`. Players who don't have it see it under "New mods" in the Mods menu with a download button (loader 1.2.0+).
+4. The same run writes `build\nexus\WormsLoader-<version>-Nexus.zip` for Nexus Mods (loader built with `WL_NEXUS`, no download code). Upload it by hand right after the GitHub release: Nexus players are told about an update as soon as the GitHub release exists. Never upload the GitHub zip there, never put the Nexus zip in a GitHub release.
+5. A new mod for players gets a line `Name|description` in `mods.txt`. Players who don't have it see it under "New mods" in the Mods menu with a download button (loader 1.2.0+).
 
 ## Reverse engineering
 - No ASLR: image base 0x400000, so exe VAs are absolute (`api->exe(va)`).
