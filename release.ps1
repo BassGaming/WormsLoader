@@ -53,7 +53,8 @@ foreach ($m in $mods) {
 }
 [IO.File]::WriteAllLines("$rel\update.txt", [string[]]$lines) # UTF-8 without BOM
 Copy-Item "$PSScriptRoot\mods.txt" $rel # descriptions for the in-game download page
-Compress-Archive "$rel\zip\*" "$rel\WormsLoader-$loader.zip"
+# "-Install": GitHub names its automatic source zip of tag v1.2.3 "WormsLoader-1.2.3.zip", players mixed them up.
+Compress-Archive "$rel\zip\*" "$rel\WormsLoader-$loader-Install.zip"
 Copy-Item "$PSScriptRoot\build\nexus\dinput8.dll" "$rel\zip" -Force
 $nexus = "$PSScriptRoot\build\nexus\WormsLoader-$loader-Nexus.zip"
 Compress-Archive "$rel\zip\*" $nexus -Force
