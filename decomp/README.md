@@ -63,6 +63,7 @@ Encrypted values are xor-ed with `*0xed66a4`.
 | `0x938390` | PayloadMan::DropRandom | stdcall `(*0xf33c10, const int* type, int count)`: drops crates at random places. Types: 0 health, 1 weapon, 2 utility, 3 coin, 4 vital, 5 barrel. The game's own per-turn spawner is `0x886650` (at most 5) | static |
 
 Worm fields: `+0x1bc` index into the worm stats. Physics body: `*0x194f6c8 + word(worm+0x2c) * 0xa4`, position x, y at `+0xa0240` (y up), velocity at `+0xa0248`, collision box at `+0xa0204`.
+A worm that fell off the map is never stopped: its body keeps falling for the rest of the match (y = -139043 seen, about 680 per second), state `+0x1a8` = 0x400, health 0 (live). Don't use a worm's position without checking.
 Worm fields: `+0x48` team, `+0x1a0` bit 0 = it is this worm's turn, `+0x38` = health in encrypted form (`+0x34` = decrypted copy), vtable `+0x74` = called by the
 game's own set-health script function (`0x7d0810`). In ammo tables, game modes 3 and 4 (`*0x194f5d0`, clan matches) share ammo per clan.
 

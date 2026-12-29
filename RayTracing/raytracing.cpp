@@ -12,7 +12,7 @@ static int *s_view, *s_rays, *s_step, *s_lamp_count;
 static float *s_bounce, *s_glow, *s_occlusion, *s_reach, *s_ao_reach, *s_thickness, *s_threshold, *s_dim, *s_sun, *s_sky, *s_fog, *s_beams, *s_relief, *s_lamps;
 
 static const WL_ModInfo kInfo = {
-    "RayTracing", "0.6.0", "WormsLoader",
+    "RayTracing", "0.6.1", "WormsLoader",
     "New lighting: explosions, flames and rockets light up the land and cast shadows, light follows the sun and the moon, lamps hang in the caves and fog lies on the ground. Only changes your own picture. "
     "Needs a good graphics card: if the game gets slow, lower Rays per pixel or switch it off with the on / off key.",
     true, "WormsClanWars", // client-only: changes the picture, not the match
@@ -249,13 +249,12 @@ static void find_lights(LightParams* par, std::vector<LampDraw>* shapes) {
     par->water = std::max(at<float>(at<BYTE*>(0x194f6b0), 0x50), 0.f);
     float v[3] = {};
     Vec p;
-    for (int i = 0, n = std::min(at<int>(worms, 0x20), 16); i < n && !par->plane; i++) { // any worm tells where the camera is
-        BYTE* w = at<BYTE*>(worms, 0x2c + 4 * i);
-        if (!w || !body_pos(w, &p)) continue;
-        to_view(p, 0, v);
-        par->plane = -v[2];
-        par->land_map[0] = 1 / s_map_w; par->land_map[1] = 1 / s_map_h; par->land_map[2] = p.x - v[0]; par->land_map[3] = p.y - v[1];
-    }
+    // The middle of the map tells where the camera is. Not a worm: one that fell off the map keeps falling, and 100000 units away
+    // the slightest tilt of the camera swings all the light around.
+    const Vec middle = {s_map_w / 2, s_map_h / 2};
+    to_view(middle, 0, v);
+    par->plane = -v[2]; // 0 = no camera
+    par->land_map[0] = 1 / s_map_w; par->land_map[1] = 1 / s_map_h; par->land_map[2] = middle.x - v[0]; par->land_map[3] = middle.y - v[1];
     static BYTE* told;
     if (par->plane && told != worms) { // is the camera square to the map? The light counts on it
         float a[3], b[3], c[3];
