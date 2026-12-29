@@ -38,6 +38,13 @@ wl_mod(CustomItems)
 add_custom_command(TARGET CustomItems POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/CustomItems/bundles ${CMAKE_BINARY_DIR}/out/Mods/CustomItems/bundles
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/CustomItems/files ${CMAKE_BINARY_DIR}/out/Mods/CustomItems/files)
+wl_mod(RayTracing)
+target_link_libraries(RayTracing PRIVATE opengl32 gdi32)
+add_executable(lighttest RayTracing/test/lighttest.cpp)
+target_link_libraries(lighttest PRIVATE opengl32 gdi32)
+# Developer tool: shows the depth buffers.
+wl_mod(DepthView)
+target_link_libraries(DepthView PRIVATE opengl32 gdi32)
 # Developer tool (call counter for RE); links its own MinHook copy.
 wl_mod(Trace)
 target_link_libraries(Trace PRIVATE minhook)

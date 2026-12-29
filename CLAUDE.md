@@ -15,6 +15,8 @@ Public repo: GitHub `BassGaming/WormsLoader`; players install from its releases.
 | `TurnAlert/` | Mod: flash the taskbar when your online turn starts | `TurnAlert/CLAUDE.md` |
 | `ChaosMode/` | Mod: a new random effect every round, decided by the lobby host | `ChaosMode/CLAUDE.md` |
 | `CustomItems/` | Mod: new weapons (stock-crash bazooka; so far the chart model + asset pipeline) | `CustomItems/CLAUDE.md` |
+| `RayTracing/` | Mod: explosions, fire, rockets and lamps on the map as real lights, sun and moon that follow the day cycle, backdrop light, bounce light, debug views | `RayTracing/CLAUDE.md` |
+| `DepthView/` | Dev tool: shows the game's depth buffers on screen | `DepthView/CLAUDE.md` |
 | `tools/` | `xom.py`: read/write the game's XOM bundles (.bdl/.xom) | docstring in the file |
 | `Trace/` | Dev tool: call counter over every exe function, for RE | `Trace/CLAUDE.md` |
 | `decomp/` | Reverse engineering notes (addresses, structs) + `find.py` lookup tool | `decomp/README.md` |
