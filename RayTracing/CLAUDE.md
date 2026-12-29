@@ -40,4 +40,6 @@ Limits: shadows and bounce light only know what is on screen; lamps are drawn in
 0.3.0 (point lights, beams, daylight, relief): works live, day and night, "way better". Explosion jump and flames work. The log lists the first 20 explosions with range and effect name.
 0.4.0 (lamps, land map, cave mist and daylight shafts): works live, "now it looks really good". Explosions and lost ground bring lamps down, shots pass through; that is as wanted.
 0.5.0 (day cycle, backdrop light, diagonal split, previous view): works live. Crates looked too harsh, the mist over the ground was loved but came and went with the camera.
-0.6.0 (steady ground fog, softer crates, frame pacing log): tested outside the game only. Frame rate is very uneven live (99% frames of 20 ms, average 5.5 ms); the mod's CPU part is 0.2 ms, its GPU part 1.5 to 2.4 ms in the test scene. Cause not found, read the pacing lines, best with a minute of effect off for comparison.
+0.6.0 (steady ground fog, softer crates, frame pacing log): fog and light swung around with the camera once the first worm had fallen off the map, because the camera was measured from that worm.
+0.6.1: measured from the middle of the map.
+Frame pacing live: median 3.9 ms (FpsCap at 250), slowest 2% 11 to 22 ms, of which the game's own CPU time is nearly all; this mod takes 0.2 ms CPU and 1.4 ms GPU. With the effect off the slowest 2% were 12 to 13 ms, also the game's CPU, but only 35 s in each of two minutes were measured.
