@@ -71,6 +71,8 @@ game's own set-health script function (`0x7d0810`). In ammo tables, game modes 3
 |---|---|---|---|
 | `0x8c27d0` | ExplosionMan::Explode | reads `Exp-Range`, `Land-Gouge-Radius`, `Push-Range-Max` through StoryReader::Get | static |
 | `0x953ab0` | Explosion push loop | reads `Exp-Range` again for the objects in range | static |
+| `0x8c2bc0` | Explode, real explosions only | 6 bytes, not reached in simulations (`0x1950810`): ebx = position, `[esp+0x28]` = Exp-Range, `[esp+0x18]` = Push-Range-Max, `[ebp+0x14]` = effect name. RayTracing jumps out here | live |
+| `0x1950754` | FlameMan instance | pointer; `+0x20` 64 Flame*. Burning = byte `+0xa5` & 1 and `+0x64` = 2; body handle `+0x2c` | live |
 
 ## Worm tuning (size, jump, speed)
 | Address | Name | Notes | Status |
@@ -159,8 +161,10 @@ Crash `0x6b4de1` (write access violation) appears in dumps from before ChaosMode
 | `0x7ded40` | Worm gets / loses control | stdcall(worm, bool) ret 8. The push `0x7e0050` calls it with 0, so pushing the active worm takes the control away |
 | `0x9394b0` | Make payload pool | stdcall(PayloadMan `*0xf33c10`, type, count, recycle, class name) ret 0x14. Pool = PayloadMan `+0x24 + 12 * type`: {recycle, begin, end}. All made in `0x939910` |
 | `0x936b80` | Take payload from pool | none free: with recycle it removes the oldest and reuses it, without it fails (no shot) |
+| `0x7973c0` | Is there land at a point | esi = land `*0x1950854` + 0x28, stdcall(float x, float y) ret 8, eax = 1 solid. Changes nothing. Outside the map: 1 on cave maps (land + 0x111c & 2), else 0. Land is kept as solid spans per column | static |
 | `0x798cb0` | Carve crater, second cut | eax = land + 0x28, stack x, y, radius. Explosions call it at `0x8c2f5f` unless the radius is <= 1e-5; 9 other callers (tools etc.), so change the value Land-Gouge-Radius instead |
 
+Payload types (`0x939be0` = names): 1 Bazooka, 2 HomingMissile, 3 Grenade, 4 Cluster, 5 Banana, 6 DragonBall, 7 Sheep, 8 HolyHandGrenade, 9 SuperSheep, 0xa Petrol, 0xd Napalm, 0xe Armageddon, 0xf Buffalo, 0x10 SentryGun, 0x11 Donkey, 0x12 BunkerBuster, 0x13 Mine, 0x14 Dynamite, 0x15 AirStrike, 0x16 OldLady, 0x17 Skunk, 0x18 Mole, 0x19 Electromagnet, 0x1a FlameThrower, 0x1b Poison, 0x1c BoggyB, 0x1d WaterBomb, 0x1e WaterStrike, 0x1f-0x23 crates (health, weapon, utility, coin, vital), 0x24 Barrel, 0x25 PlugHole, 0x26 Explosion, 0x27 PoisonBomb, 0x28 WormCharm, 0x29 MegaMortar, 0x2a BovineStrike.
 Pool sizes: 1 with recycling for bazooka, homing missile, grenade, holy grenade, dynamite, petrol, sheep, super sheep, buffalo, donkey, bunker buster, old lady, skunk, mole, water bomb, poison bomb, dragon ball. Others: mine 32 (no recycling), sentry gun 8, cluster and banana 6, air strike 5.
 Drop `+0x62` = the player controls this shot: `0x936f10` then stores its handle at PayloadMan `+0x20`.
 
@@ -205,3 +209,30 @@ Worm states (`+0x1a8`) below 8: 1 Stable, 2 Walking, 4 Turning.
 
 Payload types: 1 Bazooka, 2 Homing, 3 Grenade, 4 Cluster, 5 Banana, 6 DragonBall, 7 Sheep, 8 HolyHandGrenade, 9 SuperSheep, 10 Petrol, 13 Napalm, 14 Armageddon, 15 Buffalo, 16 SentryGun, 17 Donkey, 18 BunkerBuster, 19 Mine, 20 Dynamite, 21 AirStrike, 22 OldLady, 23 Skunk, 24 Mole, 25 Electromagnet, 26 FlameThrower, 27 Poison, 28 BoggyBGrenade, 29 WaterBomb, 30 WaterStrike, 31-35 crates (health, weapon, utility, coin, vital), 36 Barrel, 37 PlugHole, 38 Explosion, 39 PoisonBomb, 40 WormCharm, 41 MegaMortar, 42 BovineStrike.
 `0x937e70` always launches stage 0 of a weapon (Drop `+0x10` = 0), so cluster fragments can't be spawned with it.
+
+## Rendering, depth and ray tracing (static, except where marked)
+The render pipeline is a list of named surfaces, canvases and passes ("Define Surface / Canvas / Pass", parser `0x63c5a5`, writer `0x63f7a0`). Objects name their passes, e.g. `Main:Landscape,ForegroundShadow:Shadow`. The script itself was not found in the bundles.
+Shader source is readable Cg text in `ShaderProgLibrary.xom` / `PostProcessShaderLib.xom`. `/AmbientOcclusion` is not SSAO: in the shader text it only samples an `ambientmap` texture on the landscape.
+
+| Address | Name | Notes |
+|---|---|---|
+| `0x6cac50` | Bind canvas (live) | stdcall(XOglContext*, canvas) ret 8, canvas 0 = the window. Canvas `+0x18` colour image, `+0x1c` depth image. Hooked by DepthView |
+| `0xe22ab0` | Vtable entry of `0x6cac50` | its only reference: patch it when MinHook already has the function |
+| `*0x194ea3c` | GL state cache | `+0xec` matrix mode, `+0xf0` last matrix loaded; `0x6dc960` = cached glLoadMatrixf (cdecl, float[16]) |
+| `0x6cad35` | Canvas bind: attach depth | depth is a 2D TEXTURE (glFramebufferTexture2DEXT, GL_DEPTH_ATTACHMENT), name = depth image `+0x30`; colour attach just before, at `0x6cacfe` |
+| `0x1950f5c` | glFramebufferTexture2DEXT pointer | 5 calls, all in the canvas code (6th reference `0x6d7f2c` probably fills the pointer): one hook sees every colour and depth texture |
+| `0x7870f1` | Final composite setup | binds `ScreenDepth`, `BlurDepth`, `IlluminationMap` as shader textures; uniforms (FrontRearDepth, campos, LightDir, DOFFrontDepth) set in `0x7865e0` |
+| `0x819650` | Depth canvas setup | surfaces `AASurfaceDepth`, `OffscreenBackColourOnly`, pass `DepthForWaterPass:BlitWaterDepth` |
+| `0xc8a624` / `0xc8a63c` | Imports glDrawElements / glDrawArrays | 17 / 16 call sites: capture geometry here. Skinned meshes are skinned in the vertex shader (35 bone matrices, `skinMatrixs`), so their captured vertices are in the rest pose |
+
+The exe is not large address aware: 2 GB for everything, so keep big ray tracing buffers in GPU memory only.
+Checked live with a test program outside the game (RX 9070 XT, driver 26.5.2): AMD's 32-bit Vulkan driver has no ray tracing extensions (the 64-bit one has). D3D12 DXR 1.1 does work in a 32-bit process, and OpenGL reads its result without a copy through a shared resource (`GL_EXT_memory_object_win32`, handle type 0x958A, dedicated).
+Depth textures at 2560x1440 (live, in the menus, all GL_DEPTH24_STENCIL8): 2560x1440 with colour, 2560x1440 depth only, 1280x720 and 640x360 with colour, 1024x1024 depth only (probably the shadow map). The scene depth is the first one bound in a frame (DepthView buffer 1): terrain and worms, still intact at SwapBuffers, in menus and matches.
+Order of a frame (live, menu): blur targets, scene colour + depth cleared, small target 14/15, shadow map (depth only, same number of draws as the scene), scene drawn, depth-only full size, scene twice more, blurs, composite, then window + HUD. Scene camera: near 30, far 14000; the terrain is about 600 to 1100 away.
+Light direction: theme values `LightDirectionX/Y/Z` (names at `0xce040c`..`0xce042c`, used at `0x81aeb7`..`0x81af69`), shader uniform `LightDir` set in `0x7936f1` (landscape) and `0x7865e0` (composite) (static).
+
+## Day and night cycle (static)
+- `*(float*)(*0x194f6ac + 0x240)` = time of day 0..1 (0.5 = noon, 0 = midnight). `0x4113e0` returns it; written at `0x87a5df` and `0x87a667`; `0x818a6e` multiplies it by the length of the theme clip, `0xaeb1a5` reads it in the HUD code. The HUD dial's shader value is `DaytimeNum` (`0xaeba3d`).
+- The clip is `DayNightAnimClip` in `DataPC/Bundles/<Theme>Theme.bdl` (83.33 s in all five themes). Layout: float length, name, u32 curve count, then per curve 2 bytes `01 01`, u16 0, u16 key index, 8 more bytes, u32 frame count, frames of 6 floats (4 tangents, time in seconds, value). Key table before it: 4 flag bytes (last = component, colours 0/1/2 = R/G/B) + varint string index.
+- Useful curves (prefix `Sky4Overlays`, `Sky4Overlays23`, `Sky_Japan` or `Sky_MAT`): `MoonsunoffsetColorR/G` = where the disc is (texture offset), `MoonsunblendNum` = sun or moon, `SkyblendNum` = 1 by day, `StarsblendNum`; `Aurora_strength1Num/2Num` on Viking (1.2 at midnight, 0 at noon). Sun lights shine about 0.25..0.75, moon lights the rest. The disc's path differs per theme.
+- Crash reports with `0x6b4de1` look like the program's exit; they exist from before RayTracing. Cause unknown.
