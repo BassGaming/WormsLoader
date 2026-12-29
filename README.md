@@ -16,7 +16,7 @@ It works only with the current Steam version of the game (build 01.83.31.37). Wi
 | Mod | What it does | Default |
 |---|---|---|
 | **MatchStartFix** (built in) | Fixes online lobbies where everyone is ready but the match never starts. Only the host needs it. | on |
-| **Reconnect** | Keeps an online match running through an internet drop, by default up to 2 minutes instead of about 25 seconds. If someone's game crashes, the others wait that long too. | on |
+| **Reconnect** | Keeps an online match running through an internet drop, by default up to 2 minutes instead of about 25 seconds (the longest setting in the lobby counts for everyone). If someone's game crashes, the others wait that long too. | on |
 | **SkipIntro** | Skips the legal screen, the intro movies and the "press any key" screen. Mutes the game until the main menu, because before that it ignores your volume settings. | on |
 | **ChaosMode** | A new random effect every round: low gravity, tornado, giant worms, one weapon for everyone, a hot potato bomb and 59 more, some picked by vote. The lobby host picks the effects and how often they change, and everyone in the lobby needs it. Turn it on in the Mods menu. | off |
 | **RayTracing** | New lighting: explosions, fire and rockets light up the land and cast shadows, the light follows the sun and the moon, lamps hang in the caves and fog lies on the ground at dawn and at night. Only changes your own picture. Needs a good graphics card. Numpad * switches it on and off. | on |

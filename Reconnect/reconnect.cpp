@@ -8,19 +8,23 @@
 // game destroys a peer link.
 #include <windows.h>
 #include <map>
+#include <string>
 #include "wormsloader.h"
+#include "outage.h"
 
 static const WL_Api* api;
 static bool* s_enabled;
-static int* s_max_outage;
+static int* s_max_outage; // this player's setting
+static int s_outage;       // seconds in use: the longest setting in the lobby
+static bool s_publish;     // entered a lobby: tell the others our setting
 static bool* s_diagnose;
 static std::map<WL_SteamID, double> s_peer_recv; // last packet time per peer
 
 static const WL_ModInfo kInfo = {
-    "Reconnect", "0.3.0", "WormsLoader",
+    "Reconnect", "0.4.0", "WormsLoader",
     "Keeps an online match running through a connection loss instead of dropping you to the menu.\n\n"
     "The game normally gives up on a player after about 25 seconds of silence. With this mod it waits up to "
-    "'Max outage' seconds and ignores Steam's 'connection lost' notifications for that long; the game's own "
+    "'Max outage' seconds (the longest setting in the lobby counts for everyone) and ignores Steam's 'connection lost' notifications for that long; the game's own "
     "netcode resends what was lost once the link returns. If a player's game crashed, the others wait that long too.\n\n"
     "All players in the lobby need this mod (same version).",
     false, "WormsClanWars",
@@ -33,6 +37,7 @@ struct LobbyChatUpdate { WL_SteamID lobby, changed, making_change; unsigned stat
 enum { kMemberDisconnected = 4 };
 
 static bool on_steam_callback(int id, void* data, void*) {
+    if (id == 504) s_publish = true; // LobbyEnter
     if (!*s_enabled) return true;
     if (id == 506) {
         // When a player's Steam connection drops, Steam removes them from the lobby as
@@ -42,14 +47,16 @@ static bool on_steam_callback(int id, void* data, void*) {
         auto it = s_peer_recv.find(u->changed);
         double since = it == s_peer_recv.end() ? -1 : api->time() - it->second;
         api->log("[Reconnect] lobby member %llx state change 0x%x, last packet %.1fs ago", u->changed, u->state, since);
-        if (!(u->state & kMemberDisconnected) || since < 0 || since > *s_max_outage) return true;
+        if (!(u->state & kMemberDisconnected) || since < 0 || since > s_outage) return true;
         api->log("[Reconnect] hid the lobby disconnect of %llx from the game", u->changed);
         return false;
     }
-    // 102 SteamServerConnectFailure, 103 SteamServersDisconnected, 1203 P2PSessionConnectFail
-    if (id != 102 && id != 103 && id != 1203) return true;
+    // 102 SteamServerConnectFailure, 103 SteamServersDisconnected, 1203 P2PSessionConnectFail,
+    // 512 LobbyKicked: Steam dropped us from the lobby. The game then ends its own session and leaves,
+    // and the others see a normal leave: all our worms surrender.
+    if (id != 102 && id != 103 && id != 512 && id != 1203) return true;
     double since = api->seconds_since_net_recv();
-    if (since > *s_max_outage) return true; // not in a match, or outage too long: let the game handle it
+    if (since > s_outage) return true; // not in a match, or outage too long: let the game handle it
     api->log("[Reconnect] hid Steam callback %d from the game (last match packet %.1fs ago)", id, since);
     return false;
 }
@@ -89,7 +96,29 @@ static void patch_load(unsigned va, BYTE modrm, void (*fn)()) {
     *(int*)(code + 1) = (int)((BYTE*)fn - (at + 5));
     if (memcmp(at, expect, 6) || api->patch(at, code, 6)) api->log("[Reconnect] cannot patch the timeout at %08x", va);
 }
-static void on_frame(void*) { s_death_ms = *s_enabled ? *s_max_outage * 1000u : 0; }
+
+// All players must wait equally long: whoever gives up first leaves the lobby, which surrenders their worms.
+static void update_outage() {
+    static double next;
+    static int published;
+    if (api->time() < next) return;
+    next = api->time() + 1;
+    int limit = base_outage(s_outage, *s_max_outage, api->seconds_since_net_recv());
+    if (api->version >= 4) {
+        if (s_publish || published != *s_max_outage) {
+            api->publish("max_outage", std::to_string(*s_max_outage).c_str());
+            published = *s_max_outage;
+            s_publish = false;
+        }
+        for (int i = 0; const char* v = api->player_value("max_outage", i); i++) limit = longer_outage(limit, v);
+    }
+    if (limit != s_outage) api->log("[Reconnect] waiting up to %d s for a lost player", limit);
+    s_outage = limit;
+}
+static void on_frame(void*) {
+    update_outage();
+    s_death_ms = *s_enabled ? s_outage * 1000u : 0;
+}
 
 // Peer link object (vtable 0xdffe58), slot 0 = scalar deleting destructor. Steam ID at +0xf0.
 typedef void*(__thiscall* LinkDtor_t)(void*, unsigned);
@@ -113,7 +142,8 @@ extern "C" __declspec(dllexport) const WL_ModInfo* WL_GetModInfo() { return &kIn
 extern "C" __declspec(dllexport) void WL_ModInit(const WL_Api* a) {
     api = a;
     s_enabled = api->setting_bool("enabled", "Enabled", true);
-    s_max_outage = api->setting_int("max_outage_seconds", "Max outage (seconds)", 120, 10, 600);
+    s_max_outage = api->setting_int("max_outage_seconds", "Max outage (seconds)\nThe longest setting in the lobby counts for everyone.", 120, kMinOutage, kMaxOutage);
+    s_outage = *s_max_outage;
     s_diagnose = api->setting_bool("diagnose", "Diagnose drops (log to WormsLoader.log)", true);
     api->on_steam_callback(on_steam_callback, nullptr);
     api->on_recv(on_recv, nullptr);

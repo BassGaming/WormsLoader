@@ -21,6 +21,7 @@ function(wl_mod name)
 endfunction()
 
 wl_mod(Reconnect)
+add_executable(outagetest Reconnect/test/outagetest.cpp)
 wl_mod(Example)
 # The Example ships its commented source, so mods can be written without the repository.
 add_custom_command(TARGET Example POST_BUILD
