@@ -27,7 +27,7 @@ Public repo: GitHub `BassGaming/WormsLoader`; players install from its releases.
 - It loads `<game>\Mods\<Name>\<Name>.dll` for every folder, sorted by name. Each mod exports `WL_GetModInfo` and `WL_ModInit(const WL_Api*)`, and optionally `WL_ModEarlyInit` (runs at the exe entry point, before the game reads its options). The whole API is `WormsLoader/include/wormsloader.h`.
 - A **Mods** button (ImGui overlay) shows on the main menu; the menu key (default Insert, rebindable) opens the same menu on every screen. The Mods screen lists the mods; a mod's page shows its description, settings and rebindable hotkeys. Settings are saved to `Mods\<Name>\settings.ini`.
 - Online: the lobby host publishes its mod-set hash in Steam lobby data. Joiners with a different set are refused, because the game is deterministic lockstep and different mods would desync. Every player publishes their mod list, so everyone sees who has what. Mods flagged `client_only` don't count.
-- Log: `<game>\WormsLoader.log`.
+- Log: `<game>\WormsLoader.log`; the 10 sessions before it are `WormsLoader.1.log` (newest) to `WormsLoader.10.log` (loader 1.4.1+).
 
 ## Adding a mod
 1. Copy `Example/` to `<Name>/`, set `name` in `WL_ModInfo` to `<Name>`, and decide `client_only` and `game`.

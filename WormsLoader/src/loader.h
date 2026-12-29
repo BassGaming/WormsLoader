@@ -8,7 +8,7 @@
 
 // Bump with every loader release: players on an older version are offered the update.
 inline const char* const kLoaderName = "WormsLoader";
-inline const char* const kLoaderVersion = "1.4.0";
+inline const char* const kLoaderVersion = "1.4.1";
 
 // ---- supported games (no ASLR, image base 0x400000) ---------------------------------
 // One entry per game build. The exe file name picks the game, PE timestamp + image size pick the build;
@@ -76,6 +76,14 @@ extern unsigned g_modset_hash;    // 0 = no net-affecting mods loaded
 void loader_late_init(); // ui hooks + mod loading, once, outside the loader lock
 void wl_log(const char* fmt, ...);
 double wl_time();
+// Keeps the logs of the last 10 sessions: WormsLoader.log -> WormsLoader.1.log (newest) ... WormsLoader.10.log.
+inline void log_rotate(const std::string& dir) {
+    auto move = [&](const std::string& from, int to) {
+        return MoveFileExA((dir + from).c_str(), (dir + "WormsLoader." + std::to_string(to) + ".log").c_str(), MOVEFILE_REPLACE_EXISTING);
+    };
+    if (!move("WormsLoader.log", 0)) return; // none yet, or in use by a running game: leave the old ones alone
+    for (int i = 9; i >= 0; i--) move("WormsLoader." + std::to_string(i) + ".log", i + 1);
+}
 inline unsigned djb2x(const char* s) { // the game's own name hash (exe 0x9c0410)
     unsigned h = 5381;
     while (*s) h = (h * 33) ^ (unsigned)(int)(signed char)*s++;
