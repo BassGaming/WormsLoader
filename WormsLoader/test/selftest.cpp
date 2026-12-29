@@ -102,6 +102,23 @@ int main(int argc, char** argv) {
     assert(i.value.i == 10); // clamped
 
     DeleteFileA((m.dir + "settings.ini").c_str());
+
+    const std::string logs = std::string(tmp) + "wl_selftest_logs\\";
+    auto log_n = [&](int n) { return logs + "WormsLoader." + std::to_string(n) + ".log"; };
+    CreateDirectoryA(logs.c_str(), nullptr);
+    for (int s = 1; s <= 12; s++) { // 12 sessions
+        log_rotate(logs);
+        std::ofstream(logs + "WormsLoader.log") << s;
+    }
+    assert(slurp(log_n(1)) == "11" && slurp(log_n(10)) == "2" && !std::ifstream(log_n(11)) && !std::ifstream(log_n(0)));
+    {
+        std::ifstream running(logs + "WormsLoader.log"); // a second game start must not push out old logs
+        log_rotate(logs);
+    }
+    assert(slurp(logs + "WormsLoader.log") == "12" && slurp(log_n(1)) == "11" && slurp(log_n(10)) == "2");
+    for (int n = 1; n <= 10; n++) DeleteFileA(log_n(n).c_str());
+    DeleteFileA((logs + "WormsLoader.log").c_str());
+    RemoveDirectoryA(logs.c_str());
     puts("selftest ok");
     return 0;
 }

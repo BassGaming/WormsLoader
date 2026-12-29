@@ -49,13 +49,13 @@ Version 1.0.0 has no updater: install the newest zip by hand once.
 
 ## Uninstall
 
-Delete `dinput8.dll` from the game folder. The game then runs unmodded. You can also delete the `Mods` folder and `WormsLoader.log`.
+Delete `dinput8.dll` from the game folder. The game then runs unmodded. You can also delete the `Mods` folder and the `WormsLoader*.log` files.
 
 ## Troubleshooting
 
 - **No Mods button:** check that `dinput8.dll` is next to `WormsClanWars.exe`, and open `WormsLoader.log` in the game folder. "unknown build" means your game version isn't supported.
 - **Another mod also uses `dinput8.dll`:** only one of them can be installed.
-- Bug reports: open an issue and attach `WormsLoader.log`.
+- Bug reports: open an issue and attach `WormsLoader.log`. If you have restarted the game since, attach `WormsLoader.1.log` instead: the last 10 sessions are kept, 1 is the newest.
 
 ## For developers
 

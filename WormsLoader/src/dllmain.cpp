@@ -147,6 +147,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID) {
     GetModuleFileNameA(nullptr, exe, MAX_PATH);
     g_game_dir = exe;
     g_game_dir.resize(g_game_dir.find_last_of('\\') + 1);
+    log_rotate(g_game_dir);
     g_logf = _fsopen((g_game_dir + "WormsLoader.log").c_str(), "w", _SH_DENYWR);
 
     // shortcut: build identified by PE timestamp + image size, not a file hash; good enough for Steam builds.

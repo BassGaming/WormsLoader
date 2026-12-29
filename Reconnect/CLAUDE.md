@@ -28,7 +28,7 @@ Side effect: if a player's game crashes, the others wait `max_outage_seconds` to
 The handlers of 102 and 103 are empty. The lobby owner is polled (`0x5036fa`), but a new owner only matters once the link to the session master is already dead (`0x52c2a0`). A dropped link can't be re-made: a player whose link is gone is out, and their worms surrender.
 
 ## Not verified live
-The drop that led to 0.4.0 (2026-12-29, worms surrendered) was not in a log any more (`WormsLoader.log` is overwritten at every start), so which of the two paths it took is not known. **After a drop, copy the log of BOTH players before restarting the game.**
+The drop that led to 0.4.0 (2026-12-29, worms surrendered) was not in a log any more (before loader 1.4.1 `WormsLoader.log` was overwritten at every start), so which of the two paths it took is not known. **After a drop, get the log of BOTH players** (after a restart it is `WormsLoader.1.log`, up to 10 sessions back).
 The patched code was only run in a unit harness. Test with two PCs, both on this version: pull one network cable for ~60 s; the match should continue. If not, the `peer link ... destroyed ... stack:` line in `WormsLoader.log` shows which path dropped it.
 
 ## Later: rejoin after a crash/restart
