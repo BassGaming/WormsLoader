@@ -8,7 +8,7 @@
 
 // Bump with every loader release: players on an older version are offered the update.
 inline const char* const kLoaderName = "WormsLoader";
-inline const char* const kLoaderVersion = "1.4.1";
+inline const char* const kLoaderVersion = "1.4.2";
 
 // ---- supported games (no ASLR, image base 0x400000) ---------------------------------
 // One entry per game build. The exe file name picks the game, PE timestamp + image size pick the build;

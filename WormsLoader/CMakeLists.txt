@@ -9,9 +9,16 @@ add_library(imgui STATIC
   ${TP}/imgui/backends/imgui_impl_opengl2.cpp ${TP}/imgui/backends/imgui_impl_win32.cpp)
 target_include_directories(imgui PUBLIC ${TP}/imgui)
 
+# File details of the DLL: the version is read from loader.h, so it is bumped in one place.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/loader.h)
+file(STRINGS src/loader.h WL_VER REGEX "kLoaderVersion = ")
+string(REGEX REPLACE ".*\"([0-9.]+)\".*" "\\1" WL_VER "${WL_VER}")
+string(REPLACE "." "," WL_VER_COMMAS "${WL_VER}")
+set_source_files_properties(src/version.rc PROPERTIES COMPILE_DEFINITIONS "WL_VER=${WL_VER};WL_VER_COMMAS=${WL_VER_COMMAS}")
+
 # Output name dinput8.dll: the game imports DINPUT8.dll, so Windows loads this from the game folder.
 function(wl_loader target dir)
-  add_library(${target} SHARED src/dllmain.cpp src/api.cpp src/config.cpp src/net.cpp src/ui.cpp src/assets.cpp src/matchfix.cpp src/modset.cpp src/updater.cpp src/dinput8.def)
+  add_library(${target} SHARED src/dllmain.cpp src/api.cpp src/config.cpp src/net.cpp src/ui.cpp src/assets.cpp src/matchfix.cpp src/modset.cpp src/updater.cpp src/dinput8.def src/version.rc)
   target_include_directories(${target} PRIVATE include)
   target_link_libraries(${target} PRIVATE minhook imgui opengl32 ws2_32 winhttp bcrypt)
   set_target_properties(${target} PROPERTIES OUTPUT_NAME dinput8
