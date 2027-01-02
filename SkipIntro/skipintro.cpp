@@ -9,7 +9,7 @@ static bool* s_title;
 static bool* s_mute;
 
 static const WL_ModInfo kInfo = {
-    "SkipIntro", "1.1.0", "WormsLoader",
+    "SkipIntro", "1.1.1", "BassGaming",
     "Skips the Team17 legal screen, the intro movies and the \"press any key\" title screen when the game starts. "
     "Also mutes the game until the main menu: before that it ignores your volume settings and plays at full volume. "
     "Changes take effect on the next launch.",

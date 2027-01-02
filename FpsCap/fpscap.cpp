@@ -9,7 +9,7 @@ static HANDLE s_timer;
 static double s_last;
 
 static const WL_ModInfo kInfo = {
-    "FpsCap", "1.0.0", "WormsLoader",
+    "FpsCap", "1.0.1", "BassGaming",
     "Caps the frame rate. The game runs uncapped (often 1000+ fps in menus) unless VSync is on, "
     "which wastes power and can cause stutter. Drag the slider or type a value.",
     true, "*", // any game (no exe addresses); client-only: frame pacing is local, the match simulation does not depend on it

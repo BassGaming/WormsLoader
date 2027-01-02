@@ -19,6 +19,8 @@ static SwapBuffers_t o_Swap;
 static HWND s_hwnd;
 static HGLRC s_glrc;
 static bool s_open;          // Mods screen visible
+static bool s_modes;         // it shows the game modes instead of the mods
+static int s_mode_page = -1; // index into g_modes: that mode's settings, -1 = overview
 static bool s_capture;       // overlay owns input this frame
 enum { kPageLoader = -1, kPageLobby = -2, kPageNew = 1000 }; // other values: index into g_mods
 static int s_selected = kPageLoader; // kPageNew + i = updater_list()[i], a mod to download
@@ -133,9 +135,10 @@ static void draw_setting(Mod* m, Setting* s) {
 }
 
 // One category: a fold with a count, and buttons that switch all its checkboxes.
-static void draw_group(Mod* m, const std::string& title) {
+static void draw_group(Mod* m, int mode, const std::string& title) {
     std::vector<Setting*> list, checks;
-    for (Setting* s : m->settings) if (s->group == title) { list.push_back(s); if (s->type == SettingType::Bool) checks.push_back(s); }
+    for (Setting* s : m->settings) if (s->mode == mode && s->group == title) { list.push_back(s); if (s->type == SettingType::Bool) checks.push_back(s); }
+    if (checks.size() < list.size()) checks.clear(); // among other settings a count and all on / all off say nothing
     int on = 0;
     for (Setting* s : checks) on += s->value.b;
     std::string label = title;
@@ -390,6 +393,33 @@ static void draw_loader_page() {
     ImGui::TextWrapped("Works on every screen, also in lobbies and matches. The game uses F1-F12 as weapon shortcuts in a match.");
 }
 
+// mode = index into g_modes, -1 = what belongs to the mod itself
+static void draw_settings(Mod* m, int mode) {
+    std::vector<std::string> done;
+    bool any = false;
+    for (Setting* s : m->settings) {
+        if (s->mode != mode) continue;
+        if (!any) ImGui::SeparatorText("Settings");
+        any = true;
+        if (s->group.empty()) draw_setting(m, s);
+    }
+    if (any) ImGui::Spacing();
+    for (Setting* s : m->settings) {
+        if (s->mode != mode || s->group.empty() || std::find(done.begin(), done.end(), s->group) != done.end()) continue;
+        done.push_back(s->group);
+        draw_group(m, mode, s->group);
+    }
+}
+static void draw_hotkeys(Mod* m, int mode) {
+    std::vector<Hotkey*> list;
+    for (Hotkey& h : m->hotkeys) if (h.mode == mode) list.push_back(&h);
+    if (list.empty()) return;
+    if (list.size() > 5) { // a long list stays folded
+        if (!ImGui::CollapsingHeader(("Hotkeys  (" + std::to_string(list.size()) + ")###hotkeys").c_str())) return;
+    } else ImGui::SeparatorText("Hotkeys");
+    for (Hotkey* h : list) draw_hotkey(*h, m);
+}
+
 static void draw_mod_page(Mod* m) {
     ImGui::Text("%s  v%s", m->name.c_str(), m->version.c_str());
     if (!m->author.empty()) ImGui::TextDisabled("by %s", m->author.c_str());
@@ -399,21 +429,85 @@ static void draw_mod_page(Mod* m) {
     if (!m->error.empty()) { ImGui::TextColored(ImVec4(1, .4f, .4f, 1), "Error: %s", m->error.c_str()); return; }
     ImGui::Separator();
     ImGui::TextWrapped("%s", m->description.c_str());
-    if (!m->settings.empty()) {
-        ImGui::SeparatorText("Settings");
-        for (Setting* s : m->settings) if (s->group.empty()) draw_setting(m, s);
-        ImGui::Spacing();
-        std::vector<std::string> done;
-        for (Setting* s : m->settings) {
-            if (s->group.empty() || std::find(done.begin(), done.end(), s->group) != done.end()) continue;
-            done.push_back(s->group);
-            draw_group(m, s->group);
+    for (GameMode* g : g_modes)
+        if (g->mod == m) { if (ImGui::Button("Open game modes")) s_modes = true; break; }
+    draw_settings(m, -1);
+    draw_hotkeys(m, -1);
+}
+
+// ---- game modes ---------------------------------------------------------------------
+static bool match_running() { return g_known_build && *(void**)g_game->match_worms; }
+static bool lobby_guest() { // in a lobby someone else hosts
+    for (auto& m : g_lobby) if (m.me) return !m.host;
+    return false;
+}
+
+// The mode that counts right now: in a lobby the host's, else mine. Null = a normal match.
+static GameMode* current_mode() {
+    const char* v = net_host_value("mode", nullptr); // "<id> ...", written by the mod
+    std::string id = v ? std::string(v).substr(0, strcspn(v, " ")) : "";
+    for (GameMode* g : g_modes) if (v ? g->id == id : g->on) return g;
+    return nullptr;
+}
+
+static void choose_mode(GameMode* pick) { // null = normal game
+    for (GameMode* g : g_modes) g->on = g == pick;
+    loader_ini_set("game_mode", pick ? pick->id : "");
+    wl_log("game mode: %s", pick ? pick->id.c_str() : "none");
+}
+
+static void draw_mode_switch(GameMode* g, bool on, bool locked) {
+    ImGui::BeginDisabled(locked);
+    ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(.25f, .5f, .2f, 1) : ImGui::GetStyleColorVec4(ImGuiCol_Button));
+    if (ImGui::Button(on ? locked ? "ON" : "ON - turn off" : locked ? "Off" : "Turn on", ImVec2(ImGui::GetFontSize() * 9, 0))) choose_mode(on ? nullptr : g);
+    ImGui::PopStyleColor();
+    ImGui::EndDisabled();
+}
+
+static void draw_modes() {
+    const bool match = match_running(), guest = lobby_guest(), locked = match || guest;
+    GameMode* now = current_mode();
+    if (match) ImGui::TextColored(kYellow, "A match is running. You can change the game mode after it.");
+    else if (guest) ImGui::TextColored(kYellow, "The host of this lobby picks the game mode.");
+    else ImGui::TextDisabled("Pick a mode and start a match, that's all. Online, everyone in your lobby plays the mode you pick.");
+    ImGui::Text("Game mode: %s", now ? now->title.c_str() : "normal game");
+    ImGui::Separator();
+    ImGui::BeginChild("modes", ImVec2(0, 0));
+    if (const int page = s_mode_page; page >= 0) {
+        GameMode* g = g_modes[page];
+        if (ImGui::Button("< All game modes")) s_mode_page = -1;
+        ImGui::SameLine();
+        draw_mode_switch(g, g == now, locked);
+        ImGui::SameLine();
+        ImGui::BeginDisabled(locked);
+        if (ImGui::Button("Reset to defaults")) {
+            for (Setting* s : g->mod->settings) if (s->mode == page) s->value = s->def;
+            config_save(g->mod);
         }
+        ImGui::EndDisabled();
+        ImGui::SeparatorText(g->title.c_str());
+        ImGui::TextWrapped("%s", g->text.c_str());
+        if (guest) ImGui::TextColored(kYellow, "These are your own settings. In this lobby the host's count.");
+        ImGui::BeginDisabled(locked);
+        draw_settings(g->mod, page);
+        ImGui::EndDisabled();
+        draw_hotkeys(g->mod, page);
+    } else for (int i = 0; i < (int)g_modes.size(); i++) {
+        GameMode* g = g_modes[i];
+        ImGui::PushStyleColor(ImGuiCol_Border, g == now ? kGreen : ImGui::GetStyleColorVec4(ImGuiCol_Border));
+        ImGui::BeginChild(g->id.c_str(), ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+        ImGui::PopStyleColor();
+        ImGui::SetWindowFontScale(1.4f);
+        ImGui::TextColored(kYellow, "%s", g->title.c_str());
+        ImGui::SetWindowFontScale(1);
+        ImGui::TextWrapped("%s", g->text.c_str());
+        ImGui::Spacing();
+        draw_mode_switch(g, g == now, locked);
+        ImGui::SameLine();
+        if (ImGui::Button("Settings")) s_mode_page = i;
+        ImGui::EndChild();
     }
-    if (!m->hotkeys.empty()) {
-        ImGui::SeparatorText("Hotkeys");
-        for (Hotkey& h : m->hotkeys) draw_hotkey(h, m);
-    }
+    ImGui::EndChild();
 }
 
 struct Label { std::string text; float bottom = 1; };
@@ -463,6 +557,143 @@ static void draw_labels() {
     }
 }
 
+constexpr float kCardHead = 36; // height of a card's coloured head
+// Cards to choose from, WL_Api::set_cards. The strings are copied: the mod may reuse its buffers.
+struct Card { std::string title, text, tag, key; ImU32 colour; int votes; bool marked; };
+struct CardRow { std::string title, text; std::vector<Card> cards; float left; };
+static std::map<std::string, CardRow> s_cards;
+static ImFont* s_card_font;
+void ui_set_cards(const char* mod, const char* title, const char* text, const WL_Card* cards, int count, float left) {
+    CardRow& row = s_cards[mod];
+    row = {title, text, {}, ImClamp(left, 0.f, 1.f)};
+    for (int i = 0; i < count; i++) {
+        const WL_Card& c = cards[i];
+        row.cards.push_back({c.title, c.text, c.tag, c.key, IM_COL32(c.colour >> 16 & 255, c.colour >> 8 & 255, c.colour & 255, 255), c.votes, c.marked});
+    }
+}
+
+static void draw_cards() {
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    ImDrawList* d = ImGui::GetBackgroundDrawList();
+    const float u = size.y / 1080; // everything below is in pixels of a 1080p screen
+    auto text = [&](float px, ImVec2 at, ImU32 colour, const std::string& t, float wrap = 0) { // returns the height
+        const ImVec2 box = s_card_font->CalcTextSizeA(px * u, FLT_MAX, wrap, t.c_str());
+        if (!wrap) at.x -= box.x / 2; // one line: centred
+        if (colour) {
+            d->AddText(s_card_font, px * u, ImVec2(at.x + 1.5f * u, at.y + 1.5f * u), IM_COL32(0, 0, 0, 150), t.c_str(), nullptr, wrap);
+            d->AddText(s_card_font, px * u, at, colour, t.c_str(), nullptr, wrap);
+        }
+        return box.y;
+    };
+    const ImU32 cream = IM_COL32(250, 238, 205, 255), gold = IM_COL32(255, 214, 90, 255), wood = IM_COL32(74, 47, 27, 245), dark = IM_COL32(38, 24, 14, 245);
+    float y = 120 * u;
+    for (auto& [mod, row] : s_cards) {
+        const int n = (int)row.cards.size();
+        if (!n) continue;
+        const float gap = 14 * u, pad = 14 * u, w = ImMin(270 * u, (size.x * .94f - gap * (n - 1)) / n), inner = w - 2 * pad, middle = size.x / 2;
+        const float left = middle - (w * n + gap * (n - 1)) / 2, wide = ImMax(w * n + gap * (n - 1), 620 * u);
+        float tall = 0; // all cards as high as the one with the most text
+        for (auto& c : row.cards) tall = ImMax(tall, text(27, {}, 0, c.title, inner) + text(21, {}, 0, c.text, inner));
+        tall += (kCardHead + 92) * u;
+        // The board behind it, with the clock as its lower edge
+        const ImVec2 a(middle - wide / 2 - 22 * u, y), b(middle + wide / 2 + 22 * u, y + 118 * u + tall);
+        d->AddRectFilled(ImVec2(a.x + 5 * u, a.y + 8 * u), ImVec2(b.x + 5 * u, b.y + 8 * u), IM_COL32(0, 0, 0, 90), 18 * u);
+        d->AddRectFilled(a, b, IM_COL32(40, 25, 15, 215), 18 * u);
+        d->AddRect(a, b, IM_COL32(191, 140, 77, 255), 18 * u, 0, 4 * u);
+        text(38, ImVec2(middle, y + 10 * u), gold, row.title);
+        text(20, ImVec2(middle, y + 54 * u), cream, row.text);
+        for (int i = 0; i < n; i++) {
+            const Card& c = row.cards[i];
+            const ImVec2 p(left + i * (w + gap), y + 90 * u), q(p.x + w, p.y + tall);
+            const float round = 12 * u;
+            if (c.marked) d->AddRectFilled(ImVec2(p.x - 7 * u, p.y - 7 * u), ImVec2(q.x + 7 * u, q.y + 7 * u), gold, round + 7 * u);
+            d->AddRectFilled(p, q, wood, round);
+            d->AddRectFilled(ImVec2(p.x, q.y - 2 * round), q, dark, round, ImDrawFlags_RoundCornersBottom);
+            d->AddRectFilledMultiColor(ImVec2(p.x, p.y + tall / 2), ImVec2(q.x, q.y - 2 * round), wood, wood, dark, dark);
+            d->AddRectFilled(p, ImVec2(q.x, p.y + kCardHead * u), c.colour, round, ImDrawFlags_RoundCornersTop);
+            d->AddRectFilled(p, ImVec2(q.x, p.y + kCardHead * u * .45f), IM_COL32(255, 255, 255, 45), round, ImDrawFlags_RoundCornersTop); // shine
+            d->AddRect(p, q, IM_COL32(20, 12, 6, 255), round, 0, 3 * u);
+            if (!c.tag.empty()) text(20, ImVec2(p.x + w / 2, p.y + 5 * u), IM_COL32_WHITE, c.tag);
+            float at = p.y + (kCardHead + 10) * u;
+            at += text(27, ImVec2(p.x + pad, at), gold, c.title, inner) + 4 * u;
+            text(21, ImVec2(p.x + pad, at), cream, c.text, inner);
+            if (!c.key.empty()) { // a key cap
+                const ImVec2 k(p.x + w / 2, q.y - 32 * u);
+                const float half = ImMax(20 * u, s_card_font->CalcTextSizeA(26 * u, FLT_MAX, 0, c.key.c_str()).x / 2 + 10 * u);
+                d->AddRectFilled(ImVec2(k.x - half, k.y - 18 * u), ImVec2(k.x + half, k.y + 22 * u), IM_COL32(120, 104, 80, 255), 7 * u);
+                d->AddRectFilled(ImVec2(k.x - half, k.y - 20 * u), ImVec2(k.x + half, k.y + 16 * u), cream, 7 * u);
+                const ImVec2 t = s_card_font->CalcTextSizeA(26 * u, FLT_MAX, 0, c.key.c_str());
+                d->AddText(s_card_font, 26 * u, ImVec2(k.x - t.x / 2, k.y - 2 * u - t.y / 2), dark, c.key.c_str());
+            }
+            for (int v = 0; v < c.votes; v++) { // votes, one dot each
+                const ImVec2 o(q.x - 18 * u - 20 * u * (v % 4), q.y - 20 * u - 20 * u * (v / 4));
+                d->AddCircleFilled(o, 8 * u, IM_COL32(20, 12, 6, 255));
+                d->AddCircleFilled(o, 6 * u, gold);
+            }
+        }
+        const float bar = b.y - 16 * u, x0 = a.x + 22 * u, x1 = b.x - 22 * u;
+        d->AddRectFilled(ImVec2(x0, bar), ImVec2(x1, bar + 8 * u), dark, 4 * u);
+        if (row.left > .01f) d->AddRectFilled(ImVec2(x0, bar), ImVec2(x0 + (x1 - x0) * row.left, bar + 8 * u), row.left > .25f ? gold : IM_COL32(226, 84, 58, 255), 4 * u);
+        y = b.y + 20 * u;
+    }
+}
+
+// Rows of chips, WL_Api::set_hud.
+struct HudChip { std::string text, badge; unsigned colour; bool lit; };
+struct HudRow { std::string name; unsigned colour; bool marked; std::vector<HudChip> chips; };
+static std::map<std::string, std::vector<HudRow>> s_huds;
+void ui_set_hud(const char* mod, const WL_HudRow* rows, int count) {
+    auto& hud = s_huds[mod];
+    hud.clear();
+    for (int i = 0; i < count; i++) {
+        hud.push_back({rows[i].name, rows[i].colour, rows[i].marked, {}});
+        for (int k = 0; k < rows[i].count; k++) {
+            const WL_HudChip& c = rows[i].chips[k];
+            hud.back().chips.push_back({c.text, c.badge, c.colour, c.lit});
+        }
+    }
+}
+
+static void draw_hud() {
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    ImDrawList* d = ImGui::GetBackgroundDrawList();
+    const float u = size.y / 1080, px = 17 * u, tall = 24 * u, gap = 5 * u, pad = 8 * u, x0 = 14 * u, most = size.x * .45f; // no row is wider than that
+    auto width = [&](const std::string& t) { return s_card_font->CalcTextSizeA(px, FLT_MAX, 0, t.c_str()).x; };
+    auto text = [&](float x, float y, int alpha, const std::string& t) {
+        const float top = y + (tall - s_card_font->CalcTextSizeA(px, FLT_MAX, 0, "X").y) / 2;
+        d->AddText(s_card_font, px, ImVec2(x + u, top + u), IM_COL32(0, 0, 0, alpha * 3 / 4), t.c_str());
+        d->AddText(s_card_font, px, ImVec2(x, top), IM_COL32(255, 250, 236, alpha), t.c_str());
+    };
+    auto fill = [](unsigned c, float light, int alpha) { return IM_COL32((c >> 16 & 255) * light, (c >> 8 & 255) * light, (c & 255) * light, alpha); };
+    float y = 12 * u;
+    for (auto& [mod, rows] : s_huds) {
+        float plate = 0;
+        for (auto& r : rows) plate = ImMax(plate, width(r.name) + 2 * pad);
+        for (auto& r : rows) {
+            const ImVec2 a(x0, y), b(x0 + plate, y + tall);
+            if (r.marked) d->AddRectFilled(ImVec2(a.x - 3 * u, a.y - 3 * u), ImVec2(b.x + 3 * u, b.y + 3 * u), IM_COL32(255, 236, 170, 255), 8 * u);
+            d->AddRectFilled(a, b, fill(r.colour, .72f, 240), 6 * u);
+            d->AddRectFilled(a, ImVec2(b.x, y + tall * .45f), IM_COL32(255, 255, 255, 38), 6 * u, ImDrawFlags_RoundCornersTop);
+            text(x0 + pad, y, 255, r.name);
+            float x = b.x + gap + 2 * u;
+            for (auto& c : r.chips) {
+                const float badge = c.badge.empty() ? 0 : width(c.badge) + pad, w = width(c.text) + 2 * pad + badge;
+                if (x + w > most && x > b.x + 2 * gap) { x = b.x + gap + 2 * u; y += tall + gap; } // the next line of the same row
+                const ImVec2 p(x, y), q(x + w, y + tall);
+                const int alpha = c.lit ? 255 : 215;
+                if (c.colour) d->AddRectFilled(p, q, fill(c.colour, c.lit ? 1.f : .5f, c.lit ? 240 : 205), 6 * u);
+                else d->AddRectFilled(p, q, IM_COL32(20, 14, 10, 150), 6 * u);
+                if (c.colour && c.lit) d->AddRectFilled(p, ImVec2(q.x, y + tall * .45f), IM_COL32(255, 255, 255, 34), 6 * u, ImDrawFlags_RoundCornersTop);
+                if (badge) d->AddRectFilled(ImVec2(q.x - badge - 3 * u, y + 3 * u), ImVec2(q.x - 3 * u, q.y - 3 * u), IM_COL32(20, 12, 6, c.lit ? 190 : 130), 5 * u);
+                text(x + pad, y, alpha, c.text);
+                if (badge) text(q.x - 3 * u - badge + pad / 2, y, alpha, c.badge);
+                x += w + gap;
+            }
+            y += tall + 7 * u;
+        }
+    }
+}
+
 static void draw() {
     ImGuiIO& io = ImGui::GetIO();
     unsigned screen = g_known_build ? read_screen_hash() : 0;
@@ -478,6 +709,8 @@ static void draw() {
     draw_refusal();
     draw_lobby_warning();
     draw_overlays();
+    draw_hud();
+    draw_cards();
     draw_labels();
 
     // An unknown build has no known main menu: show the message right away.
@@ -488,7 +721,11 @@ static void draw() {
         ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * .02f, io.DisplaySize.y * .86f), ImGuiCond_Always, ImVec2(0, 1));
         ImGui::Begin("##wlbtn", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoBackground);
         ImGui::SetWindowFontScale(1.5f);
-        if (ImGui::Button("Mods", ImVec2(io.DisplaySize.x * .1f, 0))) s_open = true;
+        if (ImGui::Button("Mods", ImVec2(io.DisplaySize.x * .1f, 0))) { s_open = true; s_modes = false; }
+        if (!g_modes.empty()) {
+            ImGui::SameLine();
+            if (ImGui::Button("Game modes", ImVec2(io.DisplaySize.x * .13f, 0))) { s_open = s_modes = true; s_mode_page = -1; }
+        }
         if (!new_mods().empty() && new_mods() != s_seen_new) {
             ImGui::SameLine();
             ImGui::TextColored(kYellow, "New mods available!");
@@ -501,10 +738,16 @@ static void draw() {
         io.MouseDrawCursor = true;
         ImGui::SetNextWindowPos(io.DisplaySize * 0.5f, ImGuiCond_Appearing, ImVec2(.5f, .5f));
         ImGui::SetNextWindowSize(io.DisplaySize * ImVec2(.6f, .65f), ImGuiCond_Appearing);
-        if (ImGui::Begin("Mods", &s_open, ImGuiWindowFlags_NoCollapse)) {
+        bool visible = ImGui::Begin(s_modes ? "Game modes###menu" : "Mods###menu", &s_open, ImGuiWindowFlags_NoCollapse);
+        if (visible && s_modes) {
+            if (ImGui::SmallButton("< Mods")) s_modes = false;
+            ImGui::SameLine();
+            draw_modes();
+        } else if (visible) {
             ImGui::BeginGroup();
             ImGui::BeginChild("list", ImVec2(ImGui::GetContentRegionAvail().x * .3f, -ImGui::GetTextLineHeightWithSpacing()), ImGuiChildFlags_Borders);
             if (ImGui::Selectable(find_update(kLoaderName) ? "WormsLoader  (update)" : "WormsLoader", s_selected == kPageLoader)) s_selected = kPageLoader;
+            if (!g_modes.empty() && ImGui::Selectable("Game modes")) { s_modes = true; s_mode_page = -1; }
             if (ImGui::Selectable("Lobby mod check", s_selected == kPageLobby)) s_selected = kPageLobby;
             ImGui::Separator();
             for (int i = 0; i < (int)g_mods.size(); i++) {
@@ -554,6 +797,11 @@ static void create_context(HWND hwnd) {
     ImFontConfig font;
     font.SizePixels = 13.0f * scale;
     io.Fonts->AddFontDefault(&font);
+    char fonts[MAX_PATH];
+    GetWindowsDirectoryA(fonts, MAX_PATH);
+    const std::string bold = std::string(fonts) + "\\Fonts\\segoeuib.ttf"; // cards need a font that stays sharp when large
+    s_card_font = GetFileAttributesA(bold.c_str()) != INVALID_FILE_ATTRIBUTES ? io.Fonts->AddFontFromFileTTF(bold.c_str(), ImClamp(28 * scale, 28.f, 64.f)) : nullptr;
+    if (!s_card_font) s_card_font = io.Fonts->Fonts[0];
     ImGui::StyleColorsDark();
     ImGuiStyle& st = ImGui::GetStyle();
     st.WindowRounding = st.FrameRounding = st.ChildRounding = 6;
@@ -598,14 +846,15 @@ static volatile bool s_di_lmb;
 
 // While the Mods window is open it has its own cursor, moved by the raw DirectInput deltas: in a match the mouse
 // moves the camera and no cursor slot follows it. The game doesn't get the movement then.
-static volatile LONG s_dx, s_dy;
+static volatile LONG s_dx, s_dy, s_wheel; // wheel: 120 per notch
 static int s_delta_src; // 1 = GetDeviceState, 2 = GetDeviceData; the game may call both for the same movement
-static void mouse_delta(int src, LONG dx, LONG dy) {
-    if (!dx && !dy) return;
+static void mouse_delta(int src, LONG dx, LONG dy, LONG wheel) {
+    if (!dx && !dy && !wheel) return;
     if (!s_delta_src) s_delta_src = src;
     if (src != s_delta_src) return;
     InterlockedExchangeAdd(&s_dx, dx);
     InterlockedExchangeAdd(&s_dy, dy);
+    InterlockedExchangeAdd(&s_wheel, wheel);
 }
 
 // The game draws its own cursor, moved by DirectInput deltas only, so it drifts away from the Windows cursor.
@@ -740,6 +989,7 @@ static BOOL WINAPI h_Swap(HDC dc) {
     else if (GetForegroundWindow() == hwnd && GetCursorPos(&p) && ScreenToClient(hwnd, &p)) cur = ImVec2((float)p.x, (float)p.y);
     was_open = s_open;
     io.AddMousePosEvent(cur.x, cur.y);
+    if (LONG wheel = InterlockedExchange(&s_wheel, 0); wheel && s_open) io.AddMouseWheelEvent(0, wheel / 120.f);
     if (s_di_lmb != s_lmb_sent) { io.AddMouseButtonEvent(0, s_di_lmb); s_lmb_sent = s_di_lmb; }
     ImGui::NewFrame();
     draw();
@@ -800,7 +1050,7 @@ static HRESULT WINAPI h_GetDeviceState(void* self, DWORD n, void* out) {
     if (FAILED(hr) || !out) return hr;
     if (self == s_mouse && (n == 16 || n == 20)) { // DIMOUSESTATE(2): lX, lY, lZ, rgbButtons[]
         s_di_lmb = ((BYTE*)out)[12] & 0x80;
-        mouse_delta(1, ((LONG*)out)[0], ((LONG*)out)[1]);
+        mouse_delta(1, ((LONG*)out)[0], ((LONG*)out)[1], ((LONG*)out)[2]);
         if (s_open) memset(out, 0, 8);
         if (s_capture) memset((BYTE*)out + 8, 0, n - 8);
     } else if (s_capture) memset(out, 0, n);
@@ -815,7 +1065,7 @@ static HRESULT WINAPI h_GetDeviceData(void* self, DWORD sz, void* out, DWORD* co
         DWORD ofs = *(DWORD*)item, val = ((DWORD*)item)[1];
         if (self == s_mouse) {
             if (ofs == 12) s_di_lmb = val & 0x80; // DIMOFS_BUTTON0
-            if (!(flags & 1 /*DIGDD_PEEK*/) && ofs <= 4) mouse_delta(2, ofs ? 0 : (LONG)val, ofs ? (LONG)val : 0);
+            if (!(flags & 1 /*DIGDD_PEEK*/) && ofs <= 8) mouse_delta(2, ofs == 0 ? (LONG)val : 0, ofs == 4 ? (LONG)val : 0, ofs == 8 ? (LONG)val : 0);
             if (s_open && ofs < 8) continue;
             if (s_capture && (ofs == 8 || (ofs >= 12 && (val & 0x80)))) continue; // wheel and button presses
         } else if (s_capture && (val & 0x80)) continue;

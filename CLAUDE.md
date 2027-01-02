@@ -13,7 +13,7 @@ Public repo: GitHub `BassGaming/WormsLoader`; players install from its releases.
 | `FpsCap/` | Mod: frame-rate cap (slider + input box) | `FpsCap/CLAUDE.md` |
 | `SkipIntro/` | Mod: skip the Team17 legal screen, intro movies and title screen | `SkipIntro/CLAUDE.md` |
 | `TurnAlert/` | Mod: flash the taskbar when your online turn starts | `TurnAlert/CLAUDE.md` |
-| `ChaosMode/` | Mod: a new random effect every round, decided by the lobby host | `ChaosMode/CLAUDE.md` |
+| `GameModes/` | Mod: all custom game modes, one at a time, picked by the lobby host. Chaos Mode (a new random effect every round), Battle Royale (shrinking storm), Protect the King, Gun Game (a stronger weapon after every hit), Perk Draft and Perk Vote (players pick effects that add up) | `GameModes/CLAUDE.md` |
 | `CustomItems/` | Mod: new weapons (stock-crash bazooka; so far the chart model + asset pipeline) | `CustomItems/CLAUDE.md` |
 | `RayTracing/` | Mod: explosions, fire, rockets and lamps on the map as real lights, sun and moon that follow the day cycle, backdrop light, bounce light, debug views | `RayTracing/CLAUDE.md` |
 | `DepthView/` | Dev tool: shows the game's depth buffers on screen | `DepthView/CLAUDE.md` |
@@ -25,15 +25,17 @@ Public repo: GitHub `BassGaming/WormsLoader`; players install from its releases.
 - The game imports `DINPUT8.dll`; our `dinput8.dll` in the game folder is loaded instead and forwards `DirectInput8Create` to the system DLL. (`opengl32.dll` in the game folder is ReShade — don't touch it.)
 - It detects the game from the exe name and the build from PE timestamp + image size (`kGames` table in `WormsLoader/src/loader.h`; only Worms Clan Wars so far). Each mod names its game in `WL_ModInfo.game` (`"WormsClanWars"`, or `"*"` for a mod that uses no exe addresses); mods for another game are skipped. Unknown game or build → no mods load, game runs vanilla.
 - It loads `<game>\Mods\<Name>\<Name>.dll` for every folder, sorted by name. Each mod exports `WL_GetModInfo` and `WL_ModInit(const WL_Api*)`, and optionally `WL_ModEarlyInit` (runs at the exe entry point, before the game reads its options). The whole API is `WormsLoader/include/wormsloader.h`.
-- A **Mods** button (ImGui overlay) shows on the main menu; the menu key (default Insert, rebindable) opens the same menu on every screen. The Mods screen lists the mods; a mod's page shows its description, settings and rebindable hotkeys. Settings are saved to `Mods\<Name>\settings.ini`.
+- A **Mods** button (ImGui overlay) shows on the main menu; the menu key (default Insert, rebindable) opens the same menu on every screen. **Game modes** next to it shows the modes of the `GameModes` mod. The Mods screen lists the mods; a mod's page shows its description, settings and rebindable hotkeys. Settings are saved to `Mods\<Name>\settings.ini`.
 - Online: the lobby host publishes its mod-set hash in Steam lobby data. Joiners with a different set are refused, because the game is deterministic lockstep and different mods would desync. Every player publishes their mod list, so everyone sees who has what. Mods flagged `client_only` don't count.
 - Log: `<game>\WormsLoader.log`; the 10 sessions before it are `WormsLoader.1.log` (newest) to `WormsLoader.10.log` (loader 1.4.1+).
 
 ## Adding a mod
+A new game mode is not a mod of its own: see `GameModes/CLAUDE.md`.
 1. Copy `Example/` to `<Name>/`, set `name` in `WL_ModInfo` to `<Name>`, and decide `client_only` and `game`.
 2. Add `wl_mod(<Name>)` to the root `CMakeLists.txt`.
 3. Write `<Name>/CLAUDE.md` (what it hooks, exe addresses, how to test) and add a row to the table above.
-4. Bump `version` whenever behaviour that other players see changes; the version is part of the mod-set hash.
+4. The DLL's file details (Properties > Details) are filled in by `wl_details` in the root `CMakeLists.txt`; it reads the version from `kInfo` in `<Name>/<name>.cpp`. Author is BassGaming. Blank details set off virus scanners.
+5. Bump `version` whenever behaviour that other players see changes; the version is part of the mod-set hash.
 
 ## Build / install / test
 ```
@@ -53,7 +55,7 @@ Display options live in `CommonData\local.cfg` (`/W`, `/H`, `/WIN` = windowed, o
 5. A new mod for players gets a line `Name|description` in `mods.txt`. Players who don't have it see it under "New mods" in the Mods menu with a download button (loader 1.2.0+).
 
 ## Reverse engineering
-- Look in `decomp/README.md` before searching the exe, and save every new finding there (hooks, structs, dead ends), marked `static` or `live`.
+- **Hard rule (user):** look in `decomp/README.md` before searching the exe, and write every finding from the game code there in the same task (functions, structs, flags, vtables, dead ends), marked `static` or `live`, also the ones the feature didn't need. Nobody should have to search for the same function twice.
 - No ASLR: image base 0x400000, so exe VAs are absolute (`api->exe(va)`).
 - No Ghidra installed. Ad-hoc RE has been done with Python `pefile` + `capstone`; a venv with these gets recreated as needed.
 - Screen names hash with the game's djb2-xor (`djb2x` in `WormsLoader/src/loader.h`).

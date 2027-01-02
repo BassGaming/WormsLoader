@@ -9,7 +9,7 @@
 #pragma once
 #include <stdbool.h>
 
-#define WL_API_VERSION 4 // 2: WL_ModInfo.game, game(), on_screen(), press_key(). 3: host_value(), set_label(), set_marker(), set_spotlight(), setting_group(). 4: publish(), player_value(), hotkey_name()
+#define WL_API_VERSION 5 // 2: WL_ModInfo.game, game(), on_screen(), press_key(). 3: host_value(), set_label(), set_marker(), set_spotlight(), setting_group(). 4: publish(), player_value(), hotkey_name(). 5: game_mode()
 
 typedef unsigned long long WL_SteamID;
 
@@ -29,6 +29,26 @@ typedef bool (*WL_SendFilter)(WL_SteamID to, const void* data, unsigned size, in
 typedef bool (*WL_RecvFilter)(WL_SteamID from, const void* data, unsigned size, void* user);
 // Return false to hide this Steam callback from the game.
 typedef bool (*WL_SteamCallbackFilter)(int callback_id, void* data, void* user);
+
+typedef struct WL_Card {
+    const char *title, *text;
+    const char* tag;  // small line under the title, "" = none
+    const char* key;  // the key that picks it, "" = none
+    unsigned colour;  // 0xRRGGBB
+    int votes;        // dots on the card
+    bool marked;      // drawn as picked
+} WL_Card;
+
+typedef struct WL_HudChip {
+    const char *text, *badge; // badge: short text at the chip's end, e.g. rounds left, "" = none
+    unsigned colour;          // 0xRRGGBB, 0 = only text without a chip
+    bool lit;                 // counts right now; the others are dimmed
+} WL_HudChip;
+typedef struct WL_HudRow {
+    const char* name; unsigned colour; // the plate at the row's start
+    bool marked;                       // e.g. the team on turn
+    const WL_HudChip* chips; int count;
+} WL_HudRow;
 
 typedef struct WL_Api {
     int version; // WL_API_VERSION
@@ -92,4 +112,17 @@ typedef struct WL_Api {
     void (*publish)(const char* key, const char* value);      // my value; does nothing outside a lobby
     const char* (*player_value)(const char* key, int player); // of the other players, player = 0, 1, ...: "" = none, NULL = no such player. Valid until the next call.
     const char* (*hotkey_name)(const char* mod, const char* id); // the key the player has set for a mod's hotkey, e.g. "R". Valid until the next call.
+
+    // --- since version 5 (check api->version >= 5 before calling) ------------------
+    // Adds a game mode to the "Game modes" menu (main menu button). Call it like setting_*, only while the mod starts:
+    // every setting and hotkey registered after it belongs to the mode and is shown on its page. id: unique, no spaces.
+    // Returns the live choice of this player. The loader keeps at most one mode of all mods chosen, saves it, and
+    // locks the menu during a match and for lobby members who aren't the host.
+    // The mod publishes the choice itself: host_value("mode", "<id> ..."), "none" without one. The menu reads the id from there.
+    const bool* (*game_mode)(const char* id, const char* title, const char* text);
+    // A row of cards to choose from, in the upper half of the screen. Display only, everyone sees them; use hotkeys to pick.
+    // left: time left, 1 = all .. 0 = none. Stays until changed, count 0 = off.
+    void (*set_cards)(const char* mod, const char* title, const char* text, const WL_Card* cards, int count, float left);
+    // Small rows of coloured chips at the top left, to see at a glance who has what. Stays until changed, count 0 = off.
+    void (*set_hud)(const char* mod, const WL_HudRow* rows, int count);
 } WL_Api;

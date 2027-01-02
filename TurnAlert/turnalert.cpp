@@ -6,7 +6,7 @@ static const WL_Api* api;
 static bool* s_on;
 
 static const WL_ModInfo kInfo = {
-    "TurnAlert", "1.0.0", "WormsLoader",
+    "TurnAlert", "1.0.1", "BassGaming",
     "Flashes the game's taskbar button when your turn starts in an online match while you are in another window.",
     true, "WormsClanWars", // client-only: only reads the game state
 };

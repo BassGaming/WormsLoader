@@ -8,7 +8,7 @@
 
 // Bump with every loader release: players on an older version are offered the update.
 inline const char* const kLoaderName = "WormsLoader";
-inline const char* const kLoaderVersion = "1.4.2";
+inline const char* const kLoaderVersion = "1.5.0";
 
 // ---- supported games (no ASLR, image base 0x400000) ---------------------------------
 // One entry per game build. The exe file name picks the game, PE timestamp + image size pick the build;
@@ -30,12 +30,13 @@ struct Game {
     const char* bundle_anchor;
     DWORD fs_open; // file system Open (vtable 0xe055cc slot 5): stdcall(fs, path, mode, IXStream**) -> HRESULT
     DWORD server_request; // ServerAccess::Request, stdcall 8 args (matchfix.cpp)
+    DWORD match_worms;    // pointer that is only set while a match runs (WormMan)
 };
 // shortcut: Clan Wars cursor slot count/start guessed from the two seen in use (0x195aab0, 0x195b0a8);
 // find the array base if a player's cursor is missed.
 inline const Game kGames[] = {
     {"WormsClanWars", "01.83.31.37", 1403709881, 0x1730000, 0x194f560, 0x1956b50, 0x195aab0 - 3 * 0x5f8, 0x5f8, 0x195b0c0, 5,
-     0x1947a10, 0xca91b0, 0x556ac0, "/Weapons.bdl", 0x57d590, 0xa3a0a0},
+     0x1947a10, 0xca91b0, 0x556ac0, "/Weapons.bdl", 0x57d590, 0xa3a0a0, 0x195081c},
 };
 constexpr int kCursorSlotsMax = 8;
 
@@ -44,28 +45,38 @@ enum class SettingType { Bool, Int, Float, Enum };
 struct Setting {
     std::string id, label;
     SettingType type;
-    union { bool b; int i; float f; } value;
+    union Value { bool b; int i; float f; } value, def; // def = "Reset to defaults"
     float fmin = 0, fmax = 0;
     int imin = 0, imax = 0;
     std::vector<std::string> options;
     std::string help, group; // group "" = above the categories
+    int mode = -1;           // index into g_modes: shown on that game mode's page, not on the mod's
 };
 struct Hotkey {
     std::string id, label;
     int vk = 0;
     WL_HotkeyFn fn = nullptr;
     void* user = nullptr;
+    int mode = -1; // like Setting::mode
 };
 struct Mod {
     std::string name, version, author, description, dir, error;
     bool client_only = false;
     std::string group; // category of the settings registered next
+    int mode = -1;     // game mode of the settings and hotkeys registered next
     std::vector<Setting*> settings; // pointers stay stable: values are handed to mods
     std::vector<Hotkey> hotkeys;
     HMODULE module = nullptr;
 };
 
+struct GameMode {
+    Mod* mod;
+    std::string id, title, text;
+    bool on = false; // picked by this player; at most one of all
+};
+
 extern std::vector<Mod*> g_mods;
+extern std::vector<GameMode*> g_modes; // pointers stay stable, like settings
 extern const Game* g_game; // null = unknown game or build: no mods load
 extern bool g_known_build; // == (g_game != nullptr)
 extern std::string g_game_dir;
@@ -169,3 +180,5 @@ void ui_press_key(int vk);
 void ui_set_label(const char* mod, const char* text, float bottom);
 void ui_set_marker(const char* mod, float x, float y, const char* text);
 void ui_set_spotlight(const char* mod, float x, float y, float radius);
+void ui_set_cards(const char* mod, const char* title, const char* text, const WL_Card* cards, int count, float left);
+void ui_set_hud(const char* mod, const WL_HudRow* rows, int count);

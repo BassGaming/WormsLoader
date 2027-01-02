@@ -36,7 +36,7 @@ static int* s_mode;
 static const WL_ModInfo kInfo = {
     "Example",     // name
     "1.1.0",       // version
-    "WormsLoader", // author
+    "BassGaming",  // author
     "Shows how a mod declares settings and hotkeys. Press the hotkey to write the current values to "
     "WormsLoader.log. Its commented source is in Mods\\Example\\source.",
     true,            // client_only: touches nothing other players see, so it is left out of the mod-set check

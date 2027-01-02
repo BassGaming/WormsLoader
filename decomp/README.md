@@ -27,10 +27,12 @@ Return addresses that identify a read (static): worm `Shock-Damage` `0x7d905b`, 
 | Address | Name | Notes | Status |
 |---|---|---|---|
 | `0x195cf74` | MatchSpec gravity | float, `+ 0x12cc * round index` (`0x1970648`). Read every tick by worms (`0x7e1797`), payloads (`0x93c7a2`) and the CPU's aiming (`0x7ebeae`) | static |
+| `0x195cf3a` / `0x195cf3b` | MatchSpec unlimited rope swings / Teleport Gun shots | byte each, `+ 0x12cc * round index`; the numbers per use are at `0x195cf3e` / `0x195cf3f`. Copied into the tool each time it is taken out (`0x91b594` -> gadget `+0x350`, `0xa30891` -> `+0x176`) | static |
+| `0xed6790` | Weapon panel table | 12 bytes per weapon id: place in the panel, price, name pointer. Place -1 = not in the game: the PADDING ids and 46 Hammer | static |
 | `0x1970648` | Current round index | into the match spec array; count at `0x195bcd8`, stride 0x12cc | static |
 | `0x195cf50` | MatchSpec wind enabled | byte, same stride; 0 = no wind | static |
 | `0x968210` | BaseTurnStats::PickWind | edi = strength 0-4, stack `(stats, direction)`. Strength 1-4 = 0.25 / 0.5 / 0.75 / 1.0, times +1 or -1. Called at turn start (`0x889dc8`) | static |
-| `0x889b20` | TurnLogic::EnterHotSeat | stdcall(TurnLogic*), one call per turn; wind is already picked when it returns. Hooked by TurnAlert, and MinHook can't hook one address twice: ChaosMode hooks PickWind and checks for return address `0x889dcd` | static |
+| `0x889b20` | TurnLogic::EnterHotSeat | stdcall(TurnLogic*), one call per turn; wind is already picked when it returns. Hooked by TurnAlert, and MinHook can't hook one address twice: GameModes hooks PickWind and checks for return address `0x889dcd` | static |
 | `0x887a40` | TurnLogic enter turn | after the hot seat; runs the team's unlock delays down by one (`0x8a5c50` with last argument 1) and refreshes the weapon panel cache | static |
 | `0x969740` | Next turn stats | destroys and recreates the turn stats object, so `*0x194f6b0` changes during a match | static |
 
@@ -53,6 +55,11 @@ Encrypted values are xor-ed with `*0xed66a4`.
 | `0x7da080` | Worm::SetEquip | stdcall `(worm, weapon id)`; see WormsLoader/CLAUDE.md | live |
 | `0x7d65b0` | Worm::RequestEquip | edi = worm, esi = id; only if ammo > 0 and delay = 0, then writes worm `+0x1c8` | static |
 | `0x7de3a0` | Worm::TakeDamage | Worm vtable slot 37; thiscall `(int damage, bool shock)`, negative = heal; does nothing when flags `+0x1d4`, `+0x1d6` or `+0x1d7` are set (meaning unknown). Records the damage, does not subtract health | static |
+| `0x7d8c90` | Worm: tag a hit | Worm vtable slot `+0x58` (`0xdf5e6c`), thiscall(hit: `+4` story id, `+8` archive). Called from `0x957b10` for every hit and from the poison tick (returns to `0x7d93b6`). Story has the tag `Poisonous` and the worm isn't immune (`+0x1d4`, `+0x1d9`) or poisoned yet: stores a copy of the story in worm `+0x348` (-1 = not poisoned). Then adds tags: team, worm, `Phantom`, `Active`, `Blasted`, `On-Ground` | static |
+| `0x7d9370` | Worm: poison tick | stdcall(worm), for all worms from `0x7d2680`. Writes `Poison-Damage` straight into the recorded damage `+0x44`, NOT through TakeDamage; leaves 1 health unless `CanDieOfPoisoning`. Total in `+0x20c` | static |
+| `0x957a70` | Deliver a hit to an entity | eax = story id, stack `(avatar)`: vtable `+0x58` (tags), then `+0x64` (damage handler); with byte `*0x194f6c8 + 0xb82a0` set only an estimate through `+0x5c`. All weapons end up here (explosions `0x953a8a`, poison gas `0x8dc33e`) | static |
+| `0x965dc0` | Story has tag | eax = name, stack `(archive, story id)` ret 8 -> al | static |
+| `0x8dc160` | PoisonPayload: gas touches things | per contact: story copy + tag `Poisonous`, then `0x957a70` | static |
 | `0x7d9010` | Worm::ShockDamage | blast damage for one worm, `out[0]` = damage (hooked by CustomItems) | live |
 | `0x957f50` | Worm::ApplyPendingDamage | thiscall; subtracts pending damage (`+0x40` shock, `+0x44` other) from the health, to 0 at the lowest, then clamps to `+0x3c` (-1 = no maximum). Runs after the turn from `0x7d9750`. Drowning and falling off the map call SetHealth(0) instead | static |
 | `0x7d4a10` | Worm::SetHealth | thiscall(unsigned), vtable `+0x74` | static |
@@ -78,11 +85,25 @@ game's own set-health script function (`0x7d0810`). In ammo tables, game modes 3
 ## Worm tuning (size, jump, speed)
 | Address | Name | Notes | Status |
 |---|---|---|---|
-| `0x19dafc8` | Worm stat name table | order: WormScale, WalkSpeed, Mass, DefaultHealthMultiplier, DefaultResurrectedHealth, RetreatTimeModifier, JumpX, JumpY, BackflipXCap, BackflipX, BackflipY, MaxFallDamageAmount, MinImpactDamageVelocity, MaxImpactDamageVelocity, JetpackFuelMultiplier, CollisionBoxWidth, CollisionBoxHeight, TurnDelay, JumpDelay, WormJumpingRestitution, WormRestitution, StepUpHeight, StepUpHeightLookAheadMultiplier, JumpAfterTouch, BackflipAfterTouch, Elasticity, WormPushY, Max-Walkable-Slope, Friction, Drag, WormInteractionRadius, UnderwaterFriction, MinWaterDislodgeFlow | static |
+| `0x19dafc8` | Worm stat name table | order: WormScale, WalkSpeed, Mass, DefaultHealthMultiplier, DefaultResurrectedHealth, RetreatTimeModifier, JumpX, JumpY, BackflipXCap, BackflipX, BackflipY, MaxFallDamageAmount, MinImpactDamageVelocity, MaxImpactDamageVelocity, JetpackFuelMultiplier, CollisionBoxWidth, CollisionBoxHeight, TurnDelay, JumpDelay, WormJumpingRestitution, WormRestitution, StepUpHeight, StepUpHeightLookAheadMultiplier, JumpAfterTouch, BackflipAfterTouch, Elasticity, WormPushY, Max-Walkable-Slope, Friction, Drag, WormInteractionRadius, UnderwaterFriction, MinWaterDislodgeFlow (32), WaterFlowCoefficient, WaterPushForceCap, PushWaterCoefficient, NumNinjaRopeSwings, NinjaRopeAutoHopX, NinjaRopeAutoHopY, NinjaRopeAutoHopAfterTouch, NinjaRopeAutoHopDelay (40), JetPackManoeuverabilityMultiplier, ParachuteManoeuverabilityMultiplier, BlowtorchDurationMultiplier, DrillDurationMultiplier, RecoverMaxVerticalAngle (45), RecoverMinImpactSpeed, StableThresholdSpeed, SlideMaxSlideableSlope, SlideMinDeceleration (49), SlideMaxDeceleration (50), SlideMaxSlopeForSlowDown, SlideMaxSlideDuration, SlideMinSlideSpeed (53), SlideMaxSlideSpeed, SlideInitialSpeedMultiplier (55), SlideInitialSpeedMultiplierFromRope, SlideMinImpactSpeedFromRope, SlideMaxImpactSpeed (58), SlideMaxImpactAngle (59), SlidingFriction (60), SlidingDrag (61), SlidingMass, SlidingFrictionRampUpTime, WormAngle, WalkAnimSpeedTweak (65), WalkAnimThrustTweak, CrushThreshold, CrushScale, CrushDamageCap (69); number = position | static |
 | `0x7bcbe0` | WormStats::LoadWorm | stdcall `(wormstats, worm index, out)`; reads those names per worm through StoryReader::Get into a property array at WormStats `+0x368` (0x10 per entry). Called when a worm is set up (`0x7da720`). WormStats instance: `*0x1950828` | static |
 
 Live value of a stat: float at `*0x1950828 + 0x368 + 4*(16*stat + worm index)`, stat = position in the name table. The model reads WormScale every frame (`0x7ce6e3`), so writing it resizes the worm at once.
 The collision box is only set at creation (`0x7d7c9c`: width and height times scale): `0x95ab60` (eax = float[2] size, stack = body handle `worm+0x2c`, ret 4), then `0x95a3a0` (eax = handle) for a worm in play. NOT `0x95a300`: both refresh the body, but `0x95a300` clears body flag `+0x70 & 0x20` (= simulated) and `0x95a3a0` sets it. Clearing it froze every worm for the rest of the match (live).
+
+### Walking and sliding (static, 2026-12-30)
+Order in the worm tick `0x7e1700`: gadget tick `0x7d82e0`, input `0x7de500`, state tick `0x7ddf00`.
+| Address | Name | Notes |
+|---|---|---|
+| `0x7de500` (end) | Input by state | 1 Stable -> `0x7db810` (starts walking, then `0x7db490`) and `0x7db320` (jump); 2 Walking -> `0x7db490`; 8 Jumping -> `0x7d6f60` |
+| `0x7db490` | Walk input | eax = worm. Every tick: worm `+0x1b0` = 0, then WalkSpeed * `*0x19dadec` * stick if a key is held. **`+0x1b0` is the distance per tick**, so a walking worm has no inertia and no friction. Other direction: state 4 Turning until `+0x1b4` (TurnDelay), it doesn't move meanwhile. Needs flag `+0x1a1 & 0x80` (may walk); with `+0x1a3 & 4` a tool does the walking and it returns at once |
+| `0x7db320` | Jump input | stdcall(worm); from Stable and from Walking |
+| `0x7d3970` | Walk stick | eax = worm -> st0, -1 .. 1 |
+| `0x7dd3c0` | State tick Walking | moves by `+0x1b0`; back to Stable if that is nearly 0. Adds the way to `+0x2d4` |
+| `0x7da9b0` | Move along the ground | stdcall(worm, float dx, float -StepUpHeight, float StepUpHeight) ret 0x10; handles steps and slopes. eax 0, 1, 2; 0 with dx 0 = nothing below, the caller lets the worm fall |
+| `0x7d6db0` | Worm start walking | only caller is the gadget tick (`0x7d85bd`): tools that make the worm walk, NOT the walk keys |
+| `0x7de040` | Landing: what next | eax = worm, stack contact: Sliding (`0x7d5d00`: impact speed and angle against SlideMaxImpactSpeed / SlideMaxImpactAngle), Recovering (`0x7d5ee0`), else speed 0 and Stable. Slide speed = speed * SlideInitialSpeedMultiplier, at most SlideMaxSlideSpeed, in `+0x224` |
+| `0x7df050` / `0x7dc740` / `0x7d8b20` | Sliding: start / tick / is it over | with the tweak PhysicsWormSliding the body gets SlidingFriction, SlidingDrag, SlidingMass; without it the Slide* decelerations count. Which one the game's data uses: not read |
 
 ## The game's own mission script functions
 Handy because each one shows the native call behind a game action. They take a script argument object, so call the native function, not these.
@@ -103,7 +124,7 @@ Many more exist: `find.py str HookThunk` lists them (SpawnPayload, SetTurnTime, 
 |---|---|---|
 | `0x936f10` | Launch payload | stdcall(owner, Drop*) ret 8: reads `PayloadID` from the weapon data, takes a free payload from the pool (`0x936b80`), calls its vtable `+0xa0` (launch). 10 gadget callers; in a simulation (`0x1950810`) goes to `0x7ffe80` instead |
 | `0x93e130` | Payload::Launch (base) | thiscall(payload, Drop*) ret 4: loads every parameter from the weapon data. Sub classes call it first |
-| `0x93d570` | Payload impact | tests the behaviour flags `+0x5c` |
+| `0x93d570` | Payload impact (base) | thiscall(payload, contact) ret 4, vtable `+0xf0`. See "Payload impact and sticking" below |
 | `0x939db0` | PayloadID name -> enum | cdecl(name), 0x2b = unknown |
 | `0x937410` / `0x937520` / `0x938020` | Spawn payload / barrel / crate at a position | `0x937520` is stdcall(PayloadMan, float pos[2]) ret 8 |
 | `0x889550` | Sudden death water rise | stdcall(TurnLogic*); `0x81c310` (edi = `*0x19507c4`, stack float) raises the level, stored at turn stats `+0x50` |
@@ -126,6 +147,33 @@ Payload: `+0x2c` body handle, `+0x5c` flags: 1 in play, 8 explodes on impact, 0x
 | `0x8981d0` / `0x896190` | HudPowerBar / HudReticle draw | thiscall ret 4; display only |
 
 Projectile base classes: vtable slot of a payload `+0xa0` launch, `+0xa4` tick, `+0xb4` detonate, `+0xa8` recycle. TimeBombPayload (grenades) launch `0x8d3630`: Drop `+0x50` = fuse in ms (-1 = none).
+
+### Payload impact and sticking (static, 2026-12-30)
+- **Contact** (argument of the impact): `+0x00` x, y where the payload is when it hits (exploding ones are placed there), `+0x08` surface normal, `+0x10` hit strength (below `*0xd834e4` no sound), `+0x14` flags (`0x100` = still touching / overlapping, `0x10` = damps the spin), `+0x24` handle of the other body (u16, compare with a worm's `+0x2c`; `0xffff` = none), `+0x28` other avatar.
+- **Payload fields:** `+0x5d` flags: 4 = had its first hard hit, 8 = just launched, ignores what it touches with flag `0x100`. `+0x60` payload type. `+0x98` ticks without touching; at 10 `0x93b7c0` clears `0x5d & 8` (via `+0xf4` = `0x93b7b0`). `+0xb0` wind factor and `+0xb4` gravity factor, copied from the weapon data at launch and read every tick (`0x93c6e0`): both 0 = it floats where it is.
+- **Body** (`World + 0xa01f0 + 0xa4 * handle`): `+0x08` restitution, `+0x14` half box, `+0x50` position, `+0x58` speed, `+0x64` spin, `+0x74` second copy of the position. After writing a position into both, call `0x953390` (esi = World `*0x194f6c8`, di = handle): it puts the body into the collision grid.
+- **How two bodies react:** `int *(World + 0x77d68 + 0x12c * other + 4 * *0xf2f710)` = 0, 1, 4 collide, **2 = no impact at all**; 1 and 4 obey the "just launched" flag; 4 is the one the game treats as a worm in cluster, banana and water bomb. `*0xf2f710` = index of `PayloadSensorMask`, only set at run time. `0x470c20` is the same lookup with checks. Mask names: `find.py str SensorMask`.
+- **The game's own sticky flag `0x5c & 0x10`** (script `BounceBehaviour` Sticky) only sets speed, spin and restitution to 0 at a hit, and gravity to 0 only if the normal points down (ceilings). On walls and worms the payload slides off. It also stops the "first hard hit", so a holy hand grenade with it never starts its countdown. `0x20` (StickyWithGravity) is the same without the gravity part.
+- **First hard hit:** `0x93d570` compares the squared speed before and after; a loss of more than `*0xd1ab18` calls vtable `+0xb8` once: base `0x93c220`, time bombs `0x8d3340` (shows the countdown), **holy hand grenade `0x8e4410` and poison bomb `0xaa5580` start their fuse there (`BlastDelay`)**, mine `0x8e2110`.
+- **Classes with an impact of their own** (`+0xf0`; these don't all pass `0x93d570`): cluster `0x8eaf50` and banana `0x8ee380` never call the base (byte `+0x118` 0 = fragment, explodes; 1 = the bomb, bounces by physics alone), dragon ball `0x8e8840`, homing `0x8e3670`, bunker buster `0x8eb6a0`, donkey `0x8eab60`, armageddon `0x8ee850`, animals `0x8ef030`, mole `0x8e09e0`, old lady `0x8dece0`, super sheep `0x8d41e0`; water bomb `0x8d2a90`, water strike `0x8d24d0` and flame `0x8e5060` call the base first.
+
+| Class vtable | Launch `+0xa0` | Tick `+0xa4` | Recycle `+0xa8` | Detonate `+0xb4` | First hit `+0xb8` |
+|---|---|---|---|---|---|
+| BasePayload `0xdec40c` | `0x93e130` | `0x93b640` | `0x93e030` | `0x93fd20` | `0x93c220` |
+| ProjectilePayload `0xdf19dc` | `0x8db9b0` | `0x93b640` | `0x8db990` | `0x8dbcc0` | `0x93c220` |
+| TimeBomb `0xdf2044`, Grenade `0xdf0e3c`, EMP `0xdf0aa4` | `0x8d3630` | `0x8d33d0` | `0x8d35a0` | `0x8dbcc0` | `0x8d3340` |
+| Cluster `0xdf03cc` / Banana `0xdeff14` | `0x8eb040` / `0x8ee470` | `0x8d33d0` | `0x8d35a0` | `0x8dbcc0` | `0x8d3340` |
+| HolyHandGrenade `0xdf0f54` | `0x8e4620` | `0x93b640` | `0x8e4170` | `0x8e4680` | `0x8e4410` |
+| PoisonBomb `0xde7e7c` | `0xaa5900` | `0xaa51d0` | `0xaa58b0` | `0xaa5bf0` | `0xaa5580` |
+| Dynamite `0xdf085c` | `0x8e8190` | `0x8d33d0` | `0x8e7e60` | `0x8e8320` | `0x8d3340` |
+| Mine `0xdf1184` | `0x8e2300` | `0x93b640` | `0x8e2260` | `0x8dbcc0` | `0x8e2110` |
+| Bazooka `0xdf002c` | `0x8ee190` | `0x93b640` | `0x8db990` | `0x8dbcc0` | `0x93c220` |
+| Homing `0xdf106c` | `0x8e3ad0` | `0x93b640` | `0x8e3a90` | `0x8dbcc0` | `0x93c220` |
+| Petrol `0xdf1694` | `0x8de250` | `0x93b640` | `0x8db990` | `0x8dbcc0` | `0x93c220` |
+| WaterBomb `0xdf215c` | `0x8d28a0` | `0x93b640` | `0x8db990` | `0x8d2bd0` | `0x93c220` |
+| Animal `0xdefc9c`, Sheep `0xdf1c0c` | `0x8f0500` / `0x8d7240` | `0x8eee80` / `0x8d65d0` | `0x8f0080` / `0x8d6ed0` | `0x8f0790` / `0x8d7280` | `0x93c220` |
+
+Per-tick payload update: `0x93beb0`(payload, now) calls vtable `+0xcc`, `+0xd0`, `+0xec`, then the display ones `+0xd4` .. `+0xe4` outside simulations. Values from the weapon script by name: `0x93ca60` (float; eax = out, ecx = name, stack payload), `0x93cad0` (bool), `0x93c980` (int).
 
 ## Input, HUD, map and match end, all static unless noted
 | Address | Name | Notes |
@@ -170,6 +218,9 @@ Pool sizes: 1 with recycling for bazooka, homing missile, grenade, holy grenade,
 Drop `+0x62` = the player controls this shot: `0x936f10` then stores its handle at PayloadMan `+0x20`.
 
 **Mine** (vtable `0xdf1184`): state `+0x100`: 0 arming, 1 armed, 2 fuse burning, 3 EMP, 4 placed by the map, 5 dud. `0x937e70` gives state 4: harmless until `+0x110` (4000 ms), then armed. An armed mine lights its fuse as soon as a worm is in the trigger body `+0xf8`. Fuse `+0x118` = match spec byte `0x195cf39` seconds (0xff = random) unless the drop has one. `+0x114 & 1` = dud.
+Mine tick `0x8e3400` -> `0x8e31c0`(mine, now). Trigger test `0x8e1d40` (Scout worms don't set mines off). A burnt down fuse: `0x8e2fc0` turns the mine into a dud or detonates it. `0x588a30`(4) = the random fuse of 0 to 3 s, so a normal mine may go off at once.
+**Time limit of every payload** (static; fits the live logs): `+0x94` = Drop `+0x14` (launch time) + HardTimeOut from the weapon data, -1 = none. `0x93b4a0` compares it with the match time every tick; when it is over, vtable `+0xf8` runs: mines detonate (`0x8e1a20`), others vanish (`0x93b3a0`). A mine's first hard hit (`0x8e2110`) sets it to -1.
+**`0x937e70` leaves Drop `+0x14` at 0** (`0xb7f3b0` clears the drop), so the limit counts from the start of the match: fine in round 1, but later a spawned payload is over it at once and blows up or vanishes in the next tick (live 2026-12-30: 25 mines gone after 0.2 s in round 6). After spawning add the match time to `+0x94` and write it to `+0x74` (launch time, also used to recycle the oldest).
 
 ## Anti-aliasing and Cg shaders (static)
 `/AA` is only `None` or `Fxaa` (option at `0xd6c458`, written at `0xa513eb`); there is no MSAA. FXAA is a fullscreen Cg fragment shader (`Root.FXAA.Frag`).
@@ -191,6 +242,8 @@ Worm states (`+0x1a8`) below 8: 1 Stable, 2 Walking, 4 Turning.
 |---|---|---|
 | `0x8875f0` | Leave turn | stdcall(TurnLogic*) ret 4, 5 callers; goes to state 0xf, which waits until `0x886050` (esi = TurnLogic) says nothing moves. Recorded damage is applied after that |
 | `0x7d9750` | Worm: apply recorded damage | Worm vtable `+0x8c`, calls `0x957f50` |
+| `0x7cf240` | Next dying worm | stdcall(WormMan*) -> worm index or -1: on the map (`+0x54` bit 0), 0 health, state bits 8 and 9 clear. Asked at the end of every turn after the damage (`0x8890e0`) and again after each death; `0x7d9e70` then blows that worm up. Setting health to 0 before it is enough to kill a worm the normal way. Hooked by GameModes (static) |
+| `0xee4f84` | Team colours | 5 x RGBA bytes, index = `*(0x195b350 + 0x24c * team)` (static) |
 | `0x7d4a10` | Worm::SetHealth | thiscall(worm, int) |
 | `0x7d3450` | Activate the worm at the hot seat | runs before PickWind |
 | `0x967fd0` + `0x7d3330` | Worm Select | first: edi = worm index, stack turn stats, sets `+0x3c`; second: eax = WormMan, makes that worm the active one |
@@ -236,5 +289,34 @@ Light direction: theme values `LightDirectionX/Y/Z` (names at `0xce040c`..`0xce0
 - `*(float*)(*0x194f6ac + 0x240)` = time of day 0..1 (0.5 = noon, 0 = midnight). `0x4113e0` returns it; written at `0x87a5df` and `0x87a667`; `0x818a6e` multiplies it by the length of the theme clip, `0xaeb1a5` reads it in the HUD code. The HUD dial's shader value is `DaytimeNum` (`0xaeba3d`).
 - The clip is `DayNightAnimClip` in `DataPC/Bundles/<Theme>Theme.bdl` (83.33 s in all five themes). Layout: float length, name, u32 curve count, then per curve 2 bytes `01 01`, u16 0, u16 key index, 8 more bytes, u32 frame count, frames of 6 floats (4 tangents, time in seconds, value). Key table before it: 4 flag bytes (last = component, colours 0/1/2 = R/G/B) + varint string index.
 - Useful curves (prefix `Sky4Overlays`, `Sky4Overlays23`, `Sky_Japan` or `Sky_MAT`): `MoonsunoffsetColorR/G` = where the disc is (texture offset), `MoonsunblendNum` = sun or moon, `SkyblendNum` = 1 by day, `StarsblendNum`; `Aurora_strength1Num/2Num` on Viking (1.2 at midnight, 0 at noon). Sun lights shine about 0.25..0.75, moon lights the rest. The disc's path differs per theme.
-- Crash reports with `0x6b4de1` look like the program's exit; they exist from before RayTracing. Cause unknown. The crashing code drops a reference (`dec [ecx+4]`) on an object whose memory is no longer writable, called from the shutdown function `0x55e100` (static + 4 dumps of 2026-12-29).
+- Crash reports with `0x6b4de1` look like the program's exit; they exist from before RayTracing. Cause unknown. The crashing code drops a reference (`dec [ecx+4]`) on an object whose memory is no longer writable, called from the shutdown function `0x55e100` (static + 4 dumps of 2026-12-29). The same exit crash can also show up as `0x53f594`, one call deeper (return address `0x6b4dee`; dump of 2026-12-30 01:15).
 - Crash in `fmodex.dll+0xba3b9` (write access violation, FMOD sound engine): two dumps of 2026-12-29 (22:48 and 23:13, 8.5 and 13 min after the start), once under FMOD's per-frame update, once under game code calling into FMOD through `0x9c9b17`. Not at exit. Cause unknown, the logs were overwritten.
+
+## Teams of a match (static)
+The game calls a side an "alliance". The lobby keeps a table of its players (slots); every PC builds the match from its own copy.
+Slot table `0x1958020`: byte number of teams, byte number of alliances, from `+4` one record of 0xf8 bytes per slot: `+0x34` alliance (0-3), `+0x35` is CPU, `+0x38` name.
+
+| Address | Name | Notes |
+|---|---|---|
+| `0x9eb480` | Count alliances | no arguments; writes `0x1958021` from the slots. Called right before a match is built: `0x9f128b` (lobby), `0xa4c112` (local match), `0x9ef0a6` (neither, no direct caller). Hooked by GameModes |
+| `0x9f1230` | Build match spec | called by `0xa7c1e0` (network lobby) and `0xa4c142` (local) |
+| `0x9ec250` | Slots to match alliances | count `0x195bc74`, from `0x195bc7c` 0x18 bytes per alliance: number of teams, team indexes |
+| `0x9eb550` | First free alliance | for a new player; two sides if `*0x194f5e0` = 1, else four |
+| `0x9ee5c0` | Set slot | stdcall-like (slot, record*) |
+
+## Battle Royale crash of 2026-12-30 21:44 (live dump, fixed)
+Jump to address 0, return address `GameModes.dll+0x9ac1` = `glUseProgram` in `Art::storm`, first frame of the match. Not the game: `art.h` declared the OpenGL pointers `static`, so every .cpp had its own; `scene.cpp` loaded its copies, `royale.cpp` and `king.cpp` drew with empty ones. Now `inline`. Protect the King had the same bug. `arttest` is one .cpp and could not see it.
+
+## Hot seat and the network turn (static)
+The hot seat is the countdown before a turn, TurnLogic state 8, also entered when its time is 0.
+
+| Address | Name | Notes |
+|---|---|---|
+| `0x8892b0` | Hot seat tick | esi = TurnLogic, no stack arguments, one caller (`0x88a0a4`). `0x8859c0` counts the turn clock down by 33 ms, then turn stats `+0x54` ("start now", set by the player's first input at `0x7de553`, `0x7db391`, `0x7db4f7`) starts the turn. Skipping it freezes both. Hooked by GameModes |
+| `0x7de500` | Worm input handler | thiscall(worm), one caller in the worm tick (`0x7e1c0d`); walking, jumping, fuses. Also active in the hot seat. Hooked by GameModes |
+| `0x7d82e0` | Worm's gadget tick | stdcall(worm, key) ret 8; callers `0x7e19b9`, `0x7e1bf6` |
+| `0x7b6d20` | Announce the next player | called by `0x889950`, before the hot seat (state 7 waits, state 8 is the hot seat). So "Select" and "Input" messages already belong to the new player in the hot seat |
+| `0x7b81d0` | End the network turn | called when the turn is left (`0x886b0f`) |
+| `*0x19165c8` | Network turn step | `0x7b8130` -> `0x7b8110` (wait for sync) -> `0x7b80a0` (sets the player on turn `*0x19db2f8`) -> `0x7b7f50` (at this PC) or `0x7b7a10` (remote) |
+| `0x195bc74` | Alliances of the match | count; from `0x195bc7c` 0x18 bytes each: number of teams, team indexes |
+| `0x195b344 + 0x24c * team` | CPU name | XString, length at `-8`; empty for a human team |

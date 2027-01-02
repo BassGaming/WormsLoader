@@ -51,6 +51,11 @@ static void load_mods() {
     std::sort(names.begin(), names.end());
 
     for (auto& n : names) {
+        // Both hook the same addresses. GameModes takes over its settings and then deletes the folder.
+        if (n == "ChaosMode" && GetFileAttributesA((g_game_dir + "Mods\\GameModes\\GameModes.dll").c_str()) != INVALID_FILE_ATTRIBUTES) {
+            wl_log("[ChaosMode] skipped, now part of GameModes");
+            continue;
+        }
         Mod* m = new Mod();
         m->name = n;
         m->dir = g_game_dir + "Mods\\" + n + "\\";
