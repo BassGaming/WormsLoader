@@ -11,6 +11,7 @@ Public repo: GitHub `BassGaming/WormsLoader`; players install from its releases.
 | `Example/` | Mod template: every setting type + one hotkey | `Example/CLAUDE.md` |
 | `Borderless/` | Mod: borderless fullscreen window, no display mode switch | `Borderless/CLAUDE.md` |
 | `FpsCap/` | Mod: frame-rate cap (slider + input box) | `FpsCap/CLAUDE.md` |
+| `LostAchievements/` | Mod: unlock the two Steam achievements that need the dead Team17 servers | `LostAchievements/CLAUDE.md` |
 | `SkipIntro/` | Mod: skip the Team17 legal screen, intro movies and title screen | `SkipIntro/CLAUDE.md` |
 | `TurnAlert/` | Mod: flash the taskbar when your online turn starts | `TurnAlert/CLAUDE.md` |
 | `GameModes/` | Mod: all custom game modes, one at a time, picked by the lobby host. Chaos Mode (a new random effect every round), Battle Royale (shrinking storm), Protect the King, Gun Game (a stronger weapon after every hit), Perk Draft and Perk Vote (players pick effects that add up) | `GameModes/CLAUDE.md` |
