@@ -52,6 +52,7 @@ target_link_libraries(GameModes PRIVATE opengl32 gdi32)
 add_executable(chaostest GameModes/test/chaostest.cpp)
 add_executable(arttest GameModes/test/arttest.cpp GameModes/test/arttest_other.cpp)
 target_link_libraries(arttest PRIVATE opengl32 gdi32)
+wl_mod(LostAchievements)
 wl_mod(CustomItems)
 # Data the loader serves: bundles\*.bdl (loaded with Weapons.bdl) and files\<mount>\... (script overrides).
 add_custom_command(TARGET CustomItems POST_BUILD

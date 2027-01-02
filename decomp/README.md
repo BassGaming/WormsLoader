@@ -320,3 +320,14 @@ The hot seat is the countdown before a turn, TurnLogic state 8, also entered whe
 | `*0x19165c8` | Network turn step | `0x7b8130` -> `0x7b8110` (wait for sync) -> `0x7b80a0` (sets the player on turn `*0x19db2f8`) -> `0x7b7f50` (at this PC) or `0x7b7a10` (remote) |
 | `0x195bc74` | Alliances of the match | count; from `0x195bc7c` 0x18 bytes each: number of teams, team indexes |
 | `0x195b344 + 0x24c * team` | CPU name | XString, length at `-8`; empty for a human team |
+
+## Achievements (found for LostAchievements)
+Steam ids = the names in the exe (`0xdf675c`...): TarasInAPinkle, GroupUp, HighAndDry, NotAgain, TempleTerror, Mesmerised, WormForTheJob, LikingTheTaste, VeryMoreish, ManVsWorms, BestClanEver, ConfidenceBoost, SittingPretty, ShowOff (ids 0-13 of the checker factory, in this order). Same ids in Steam's schema, all settable by the client.
+`ISteamUserStats` v011 slots used by the game: `+0x1c` SetAchievement, `+0x28` StoreStats (both live, called by LostAchievements), `+0x58` / `+0x5c` and up = leaderboards. `BestClanEver_Checker` vtable `0xdf68fc`, `ConfidenceBoost_Checker` `0xdf690c`; a checker holds its name at `+8`.
+The checkers' constructors (`0x4cc340`, `0x4cc3c0`) have no direct callers (dead end): the objects are built inline.
+
+| Address | Name | Notes | Status |
+|---|---|---|---|
+| `0x518320` | Steam: award achievements | takes `AchievementName` from the request, looks the Steam id up in `AchievementsDefs`, then SetAchievement (`0x518742`) and StoreStats (`0x51874d`). The only place that sets one; only call `0x516b0d` | static |
+| `0xb7ecd0` | Make achievement checker | stdcall(id 0-14) | static |
+| `0xadfe30` | Check achievement | cdecl(checker, data); manager `*0x19db8a0`, vtable `+8` | static |

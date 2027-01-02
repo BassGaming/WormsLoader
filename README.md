@@ -20,6 +20,7 @@ It works only with the current Steam version of the game (build 01.83.31.37). Wi
 | **SkipIntro** | Skips the legal screen, the intro movies and the "press any key" screen. Mutes the game until the main menu, because before that it ignores your volume settings. | on |
 | **GameModes** | New ways to play. Click **Game modes** on the main menu, turn one on and start a match; one mode at a time, and it can't be changed during a match. The lobby host picks, and everyone in the lobby needs the mod. **Chaos Mode**: a new random effect every round (low gravity, tornado, giant worms, one weapon for everyone, a hot potato bomb and 59 more, some picked by vote). **Battle Royale**: start with a small kit, loot crates and stay out of the storm that closes in step by step. **Gun Game**: everyone starts with the Bazooka, and every hit brings the next, stronger weapon, in another order each match. **Perk Draft**: before your turn you pick a perk for yourself or against your enemies. **Perk Vote**: all players vote on perks that count for everyone and add up. **Protect the King**: one worm per team wears the crown, and when it dies the whole team dies. Modes can also set up the teams. Replaces the old ChaosMode mod. | off |
 | **RayTracing** | New lighting: explosions, fire and rockets light up the land and cast shadows, the light follows the sun and the moon, lamps hang in the caves and fog lies on the ground at dawn and at night. Only changes your own picture. Needs a good graphics card. Numpad * switches it on and off. | on |
+| **LostAchievements** | Unlocks the two Steam achievements that can no longer be earned because Team17's servers are gone: "Best. Clan. Ever." and "Confidence Boost". Tick the box on its page in the Mods menu; this can't be undone. | off |
 | **TurnAlert** | Flashes the taskbar button when your turn starts in an online match while you are in another window. | on |
 | **FpsCap** | Frame-rate cap, adjustable in the Mods menu. | on, 144 fps |
 | **Borderless** | Borderless fullscreen window: no screen flicker when you alt-tab. Turn it on in the Mods menu and restart the game. | off |
@@ -43,7 +44,7 @@ Version 1.0.0 has no updater: install the newest zip by hand once.
 
 ## Playing online
 
-- **Everyone in the lobby needs the same mods.** Reconnect and GameModes change how the match runs, so a player with a different mod set (or without WormsLoader) can't join a WormsLoader host. A message shows which mods differ and offers the update if there is one. During a lobby, **Mods → Lobby mod check** lists everyone's mods and versions. SkipIntro, FpsCap, Borderless, RayTracing and TurnAlert only change your own screen, so they don't matter.
+- **Everyone in the lobby needs the same mods.** Reconnect and GameModes change how the match runs, so a player with a different mod set (or without WormsLoader) can't join a WormsLoader host. A message shows which mods differ and offers the update if there is one. During a lobby, **Mods → Lobby mod check** lists everyone's mods and versions. SkipIntro, FpsCap, Borderless, LostAchievements, RayTracing and TurnAlert only change your own screen, so they don't matter.
 - Easiest: everyone installs the same release zip.
 - Ranked and clan-ranked matches still need Team17's servers, which no longer work. Play unranked matches.
 
