@@ -89,6 +89,8 @@ game's own set-health script function (`0x7d0810`). In ammo tables, game modes 3
 | `0x7bcbe0` | WormStats::LoadWorm | stdcall `(wormstats, worm index, out)`; reads those names per worm through StoryReader::Get into a property array at WormStats `+0x368` (0x10 per entry). Called when a worm is set up (`0x7da720`). WormStats instance: `*0x1950828` | static |
 
 Live value of a stat: float at `*0x1950828 + 0x368 + 4*(16*stat + worm index)`, stat = position in the name table. The model reads WormScale every frame (`0x7ce6e3`), so writing it resizes the worm at once.
+Worm models (`SuperBundle.bdl`: Soldier, Scout, Scientist, Heavy; rest pose, scale 1, +z = forward): skin up to 2.6 to 4.8 sideways and 2.3 to 4.6 forward of the middle, so more than the collision box (2 x 4 half).
+Worm model update `0x7ce680`, stdcall(poser = `worm+0x3dc`, body handle and more; facing among them), called only at `0x7e1e14`: sets position, scale (slot `+0x54`) and facing of the model (static).
 The collision box is only set at creation (`0x7d7c9c`: width and height times scale): `0x95ab60` (eax = float[2] size, stack = body handle `worm+0x2c`, ret 4), then `0x95a3a0` (eax = handle) for a worm in play. NOT `0x95a300`: both refresh the body, but `0x95a300` clears body flag `+0x70 & 0x20` (= simulated) and `0x95a3a0` sets it. Clearing it froze every worm for the rest of the match (live).
 
 ### Walking and sliding (static, 2026-12-30)
@@ -320,6 +322,38 @@ The hot seat is the countdown before a turn, TurnLogic state 8, also entered whe
 | `*0x19165c8` | Network turn step | `0x7b8130` -> `0x7b8110` (wait for sync) -> `0x7b80a0` (sets the player on turn `*0x19db2f8`) -> `0x7b7f50` (at this PC) or `0x7b7a10` (remote) |
 | `0x195bc74` | Alliances of the match | count; from `0x195bc7c` 0x18 bytes each: number of teams, team indexes |
 | `0x195b344 + 0x24c * team` | CPU name | XString, length at `-8`; empty for a human team |
+
+## The finished picture (SmokeEffect, 2027-01-02)
+Not a full screen pass: a rectangle IN THE WORLD at z = 0, x -1024..2048, y -1024..1024, drawn with the scene camera. Seen from the side it vanishes and the window stays black; the cut runs along the worms' row (live, two screenshots). Its shader (`PostProcessShaderLib.xom`, readable Cg) reads the picture by screen position and the smoke by texture coordinate; y < 0 there = no smoke. Turning its corners to the camera brought the picture back (live, FirstPerson 0.1.2), so it has no transform of its own.
+SmokeEffect = `*0x1950874`: `+0x84` corners (4 x float3), `+0x60` smoke coordinates (4 x float2), `+0x88` shape, its `+0x48` geometry. Uniforms, 4 floats at their `+0x20`: `+0x98` campos (w = blur per depth), `+0xa4` LightDir (w = sharp depth), `+0xb4` FrontRearDepth, `+0xa0` screenres, `+0x9c` waveanim.
+Vertex data: `+0x2c` of the set = shared buffer (word `+4` users, `+0x18` size, word `+0x1c` version, data from `+0x20`); `0x59be10` cdecl(&buffer, count, size, flags) gives a private copy; byte `+0xb` |= 2 = changed.
+
+| Address | Name | Notes | Status |
+|---|---|---|---|
+| `0x7826a0` | Make the rectangle | stdcall(SmokeEffect); only once, `0x195087c` = `0xed6278` afterwards | static |
+| `0x7836b0` | Smoke coordinates of the rectangle | edi = SmokeEffect; from the rectangle `0xee6a24` | static |
+| `0x7821d0` | Camera values for the picture | thiscall(SmokeEffect, camera) ret 4, only call `0x9dd6f6`, every frame after `0x783890`. Sharp depth = 1 - 20 / z, blur = 8000 / (z + 100) unless `*0x1950870` > 0: infinite for a camera at z = 0 | static |
+| `0x786000` | Make shape and shader | stdcall(SmokeEffect, node) | static |
+
+No glScissor in the exe's imports (dead end when looking for the cut).
+
+## Camera (2027-01-02; found for FirstPerson, whose 0.1.2 moved the camera live)
+All camera classes keep their names in the exe (`Trace/re/vtables.json`): CameraMan (`*0x195079c`, queue of requests) -> `+0x170` BadCameraMan -> 11 cameras at `+0x40` (Tracking, Local, FreeView, Target, Replay..., `+0x228` = index of the active one).
+**Scene camera** (XCamera, vtable `0xe0f7dc`): `*(*0x194e8a4 + 0x3c)`, the same object as BadCameraMan `+0x20`. Everything drawn and `0xb5ec20` use it.
+Fields: `+0x14` view matrix, `+0x54` its inverse, `+0x94` projection, `+0xd4` its inverse, `+0x104` frustum (left, right, bottom, top at distance 1, near, far, byte orthographic), `+0x120` position, `+0x12c` look-at, `+0x138` up, `+0x144` / `+0x145` / `+0x146` view / inverse / inverse projection out of date.
+Slots, all stdcall(camera, ...): `+0x14` view, `+0x18` inverse view, `+0x20` projection, `+0x28` / `+0x2c` get / set frustum, `+0x30` / `+0x34` / `+0x38` set position / look-at / up, `+0x3c` / `+0x40` / `+0x44` get them, `+0x50` world to screen.
+
+| Address | Name | Notes | Status |
+|---|---|---|---|
+| `0x8537a0` | Camera update | BadCameraMan vtable `+0x28` (`0xdf3ebc`, its only reference), stdcall(BadCameraMan, time) ret 8. Runs all cameras, blends and writes the scene camera; copies its old position to turn stats `+0x78` first. FirstPerson replaces the vtable entry | static |
+| `0x853080` | Write the scene camera | last step of the update, blends from one camera to the next | static |
+| `0x84d5d0` | Camera moves towards its goal | BaseCamera vtable `+0xd4`; speeds from the data tree `Camera` (`PositionBlendSpeed`, `LookAtBlendSpeed`) | static |
+| `0x84f090` | Set scene camera | stdcall(BadCameraMan, XCamera), after the window was made anew | static |
+| `0x7a32c0` | New window size | rebuilds the canvases and the scene camera, keeps position and look-at | static |
+| `0x9e0ed0` | Scene camera defaults | near 30, far 14000, 0.2623 = half height at distance 1 (29 degrees) | static |
+| `0x957c50` | Worm facing | vtable `+0x7c`, returns worm `+0x50`: 0 = left | static |
+| `0x895e80` | HudReticle set | position `+0x28`, aim direction `+0x34` (x, y, z). HudReticle = HudMan (`*0x1950780`) `+0xfc`, all HUD parts from `+0xf8` in the order of the `kHudComponent_` names | static |
+| `0x896069` | HudReticle: where is the gun on screen | call of `0xb5ec20`; then adds length `+0x20` * grow * aim direction. FirstPerson redirects this call | static |
 
 ## Achievements (found for LostAchievements)
 Steam ids = the names in the exe (`0xdf675c`...): TarasInAPinkle, GroupUp, HighAndDry, NotAgain, TempleTerror, Mesmerised, WormForTheJob, LikingTheTaste, VeryMoreish, ManVsWorms, BestClanEver, ConfidenceBoost, SittingPretty, ShowOff (ids 0-13 of the checker factory, in this order). Same ids in Steam's schema, all settable by the client.

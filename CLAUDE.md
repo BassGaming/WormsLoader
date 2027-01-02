@@ -11,6 +11,7 @@ Public repo: GitHub `BassGaming/WormsLoader`; players install from its releases.
 | `Example/` | Mod template: every setting type + one hotkey | `Example/CLAUDE.md` |
 | `Borderless/` | Mod: borderless fullscreen window, no display mode switch | `Borderless/CLAUDE.md` |
 | `FpsCap/` | Mod: frame-rate cap (slider + input box) | `FpsCap/CLAUDE.md` |
+| `FirstPerson/` | Shelved experiment, not built and not released: camera at the eyes of the worm on turn | `FirstPerson/CLAUDE.md` |
 | `LostAchievements/` | Mod: unlock the two Steam achievements that need the dead Team17 servers | `LostAchievements/CLAUDE.md` |
 | `SkipIntro/` | Mod: skip the Team17 legal screen, intro movies and title screen | `SkipIntro/CLAUDE.md` |
 | `TurnAlert/` | Mod: flash the taskbar when your online turn starts | `TurnAlert/CLAUDE.md` |
