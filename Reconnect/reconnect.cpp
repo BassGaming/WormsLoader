@@ -21,7 +21,7 @@ static bool* s_diagnose;
 static std::map<WL_SteamID, double> s_peer_recv; // last packet time per peer
 
 static const WL_ModInfo kInfo = {
-    "Reconnect", "0.4.0", "WormsLoader",
+    "Reconnect", "0.4.1", "BassGaming",
     "Keeps an online match running through a connection loss instead of dropping you to the menu.\n\n"
     "The game normally gives up on a player after about 25 seconds of silence. With this mod it waits up to "
     "'Max outage' seconds (the longest setting in the lobby counts for everyone) and ignores Steam's 'connection lost' notifications for that long; the game's own "

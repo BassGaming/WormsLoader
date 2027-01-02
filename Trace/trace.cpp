@@ -17,7 +17,7 @@ static void** s_orig;
 static int s_window;
 
 static const WL_ModInfo kInfo = {
-    "Trace", "1.0.0", "WormsLoader",
+    "Trace", "1.0.0", "BassGaming",
     "Developer tool for reverse engineering. Arm hooks every function in Mods\\Trace\\targets.txt with a call "
     "counter (the game gets slower); Mark writes the counts since the last mark to Mods\\Trace\\trace.txt.",
     true, "WormsClanWars",

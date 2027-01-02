@@ -19,7 +19,7 @@ typedef void(__fastcall* DisplayOption_t)(void* self, void* edx, void* opt, void
 static DisplayOption_t o_DisplayOption;
 
 static const WL_ModInfo kInfo = {
-    "Borderless", "1.0.0", "WormsLoader",
+    "Borderless", "1.0.1", "BassGaming",
     "Runs the game as a borderless window covering the whole monitor, with no display mode switch. "
     "Set the game's resolution to your desktop resolution. Takes effect on the next launch.",
     true, "WormsClanWars", // client-only: window handling only

@@ -9,7 +9,7 @@
 static const WL_Api* api;
 
 static const WL_ModInfo kInfo = {
-    "CustomItems", "0.2.0", "WormsLoader",
+    "CustomItems", "0.2.0", "BassGaming",
     "Adds the Stock Crash: a bazooka whose shell bounces for the chosen fuse time (1-5 s, like the grenade), "
     "then crashes harmlessly into 8 red falling charts. Each chart that hits a worm deals 10-69 damage. "
     "Found in weapon crates.",

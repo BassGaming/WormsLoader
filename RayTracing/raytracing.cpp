@@ -12,7 +12,7 @@ static int *s_view, *s_rays, *s_step, *s_lamp_count;
 static float *s_bounce, *s_glow, *s_occlusion, *s_reach, *s_ao_reach, *s_thickness, *s_threshold, *s_dim, *s_sun, *s_sky, *s_fog, *s_beams, *s_relief, *s_lamps;
 
 static const WL_ModInfo kInfo = {
-    "RayTracing", "0.6.1", "WormsLoader",
+    "RayTracing", "0.6.2", "BassGaming",
     "New lighting: explosions, flames and rockets light up the land and cast shadows, light follows the sun and the moon, lamps hang in the caves and fog lies on the ground. Only changes your own picture. "
     "Needs a good graphics card: if the game gets slow, lower Rays per pixel or switch it off with the on / off key.",
     true, "WormsClanWars", // client-only: changes the picture, not the match

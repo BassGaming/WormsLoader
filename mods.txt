@@ -1,6 +1,6 @@
 Borderless|Borderless fullscreen window: no screen flicker when you alt-tab. Off until you turn it on in its settings.
-ChaosMode|A new random effect every round: low gravity, tornado, giant worms, hot potato, votes and over 50 more. The host decides, everyone in the lobby needs it. Off until you turn it on in its settings.
 FpsCap|Caps the frame rate, adjustable in the Mods menu.
+GameModes|New ways to play, one click on the main menu. Chaos Mode: a new random effect every round, over 50 of them. Battle Royale: loot crates while the storm closes in. Gun Game: every hit brings a stronger weapon. Perk Draft and Perk Vote: pick perks that add up. Protect the King: when the crowned worm dies, its team dies. The host picks, everyone in the lobby needs it. Replaces the ChaosMode mod.
 RayTracing|New lighting: explosions, fire and lamps light up the land, sun and moon move their light over it, fog at dawn and night. On by default, only changes your own picture. Needs a good graphics card.
 Reconnect|Keeps an online match running through a connection loss. Everyone in the lobby needs it.
 SkipIntro|Skips the legal screen, the intro movies and the "press any key" screen, and mutes the game until the main menu.

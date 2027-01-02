@@ -9,7 +9,7 @@ static bool* s_show;
 static int s_pick;
 
 static const WL_ModInfo kInfo = {
-    "DepthView", "0.1.0", "WormsLoader",
+    "DepthView", "0.1.0", "BassGaming",
     "Developer tool: shows the game's depth buffers instead of the picture. White = near, black = far, blue = nothing drawn.",
     true, "WormsClanWars", // client-only: only draws over the finished frame
 };
